@@ -37,7 +37,6 @@ import { _deleteAdministration } from "./administrations/delete-administration.j
 import { unenrollOrg } from "./orgs/org-utils.js";
 import { deleteOrg } from "./orgs/delete-org.js";
 import { writeSurveyResponses } from "./save-survey-results.js";
-import { _editUsers } from "./edit-users.js";
 import { onTaskDispatched } from "firebase-functions/v2/tasks";
 import _isEmpty from "lodash-es/isEmpty.js";
 import { _upsertOrg } from "./upsert-org.js";
@@ -446,23 +445,6 @@ export const unenrollOrgTask = onTaskDispatched(
     });
   }
 );
-
-export const editUsers = onCall(async (request) => {
-  const requestingUid = request.auth?.uid;
-  if (!requestingUid) {
-    throw new HttpsError("unauthenticated", "User must be authenticated");
-  }
-
-  const usersToUpdate = request.data.users;
-  if (!Array.isArray(usersToUpdate) || usersToUpdate.length === 0) {
-    throw new HttpsError(
-      "invalid-argument",
-      "Users array is required and must not be empty"
-    );
-  }
-
-  return await _editUsers(requestingUid, usersToUpdate);
-});
 
 export const upsertOrg = onCall(async (request) => {
   const requestingUid = request.auth?.uid;
