@@ -57,33 +57,6 @@ export interface UserDoc {
   userType?: string; // e.g., "admin", "teacher", "student", "parent"
 }
 
-/**
- * Interface for documents in the `userClaims` collection.
- * Document ID: Firebase Auth UID (Assessment Project).
- */
-export interface UserClaimsDoc {
-  claims?: {
-    adminOrgs?: {
-      groups?: string[];
-      classes?: string[];
-      schools?: string[];
-      districts?: string[];
-    };
-    adminUid?: string; // UID in Admin project
-    assessmentUid?: string; // UID in Assessment project (should match doc ID)
-    minimalAdminOrgs?: {
-      groups?: string[];
-      classes?: string[];
-      schools?: string[];
-      districts?: string[];
-    };
-    roarUid?: string;
-    super_admin?: boolean;
-  };
-  lastUpdated?: number; // Milliseconds since epoch
-  testData?: boolean;
-}
-
 // --- Organization Data --- interfaces
 
 /**
