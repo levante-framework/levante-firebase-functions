@@ -14,7 +14,7 @@
 
 `emulator:seed:ui` first bootstraps only data the dashboard cannot create itself: system permissions, a super-admin user/claims, and task variants. Cypress then signs in as that user, creates a Site through the dashboard UI, selects it, then creates realistic school/class/cohort/users/assignment data through the UI. Override the support repo path with `LEVANTE_SUPPORT_DIR=/path/to/levante-support` if the repos are not siblings.
 
-`emulator:seed:functions` and `emulator:start:dashboard` use the same minimal bootstrap assumptions as the Cypress UI seed. The bootstrap creates only data the dashboard cannot create itself: system permissions, a super-admin user/claims, and task variants. Task variants are copied from a source project and filtered to `registered == true` for both tasks and variants; `variantParamSpecs` are then derived from those variants. Visible test fixtures are then created through the same callable Firebase Functions used by the dashboard (`setUidClaims`, `upsertOrg`, `createUsers`, `linkUsers`, and `upsertAdministration`).
+`emulator:seed:functions` and `emulator:start:dashboard` use the same minimal bootstrap assumptions as the Cypress UI seed. The bootstrap creates only data the dashboard cannot create itself: system permissions, a super-admin user/claims, and task variants. Task variants are copied from a source project and filtered to `registered == true` for both tasks and variants; `variantParamSpecs` are then derived from those variants. Visible test fixtures are then created through the same callable Firebase Functions used by the dashboard (`upsertOrg`, `createUsers`, `linkUsers`, and `upsertAdministration`).
 
 By default task copy source is `hs-levante-admin-dev`. Override with:
 

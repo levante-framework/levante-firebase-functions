@@ -17,7 +17,6 @@ import {
   getPermissionService,
 } from "./utils/permission-helpers.js";
 import { onDocumentWritten } from "firebase-functions/v2/firestore";
-import { setUidClaimsHandler, getRoarUid } from "./users/set-custom-claims.js";
 import { _createAdministratorWithRoles } from "./users/create-administrator.js";
 import {
   loadAdministratorContext,
@@ -56,24 +55,6 @@ admin.initializeApp({
 ensurePermissionsLoaded().catch((error) =>
   logger.error("Error initializing permissions at module load", { error })
 );
-
-// TODO: Remove this function and wrapper in firekit
-export const setUidClaims = onCall({ minInstances: 1 }, async (request) => {
-  const adminUid = request.auth!.uid;
-
-  const roarUid = await getRoarUid({
-    adminUid,
-  });
-
-  if (!roarUid) {
-    throw new HttpsError("unauthenticated", "User must be authenticated");
-  }
-
-  return await setUidClaimsHandler({
-    roarUid,
-    adminUid,
-  });
-});
 
 export const createAdministrator = onCall(async (request) => {
   const requesterAdminUid = request.auth?.uid;
