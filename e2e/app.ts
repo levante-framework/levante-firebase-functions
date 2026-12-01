@@ -9,6 +9,10 @@ import {
   connectFunctionsEmulator,
   httpsCallable,
 } from "firebase/functions";
+import {
+  getFirestore as getClientFirestore,
+  connectFirestoreEmulator,
+} from "firebase/firestore";
 import { initializeApp as initAdminApp, getApps } from "firebase-admin/app";
 import { getAuth as getAdminAuth } from "firebase-admin/auth";
 import { getFirestore } from "firebase-admin/firestore";
@@ -30,11 +34,14 @@ export function getClient() {
   );
   const auth = getClientAuth(app);
   const functions = getFunctions(app);
+  const db = getClientFirestore(app);
   connectAuthEmulator(auth, "http://127.0.0.1:9199", { disableWarnings: true });
   connectFunctionsEmulator(functions, "127.0.0.1", 5002);
+  connectFirestoreEmulator(db, "127.0.0.1", 8180);
   return {
     app,
     auth,
+    db,
     call: <I, O>(name: string) => httpsCallable<I, O>(functions, name),
     cleanup: () => deleteApp(app),
   };
