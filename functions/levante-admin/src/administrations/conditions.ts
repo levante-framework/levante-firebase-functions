@@ -115,12 +115,13 @@ export const evaluateCondition = ({
       }
       const months = getAgeInMonths(userData.birthMonth, userData.birthYear);
       if (!Number.isFinite(months)) return false;
+      // The dashboard stores condition values as strings, so coerce to a number.
+      const target = parseInt(String(referenceValue), 10);
+      if (Number.isNaN(target)) return false;
+      referenceValue = target;
       if (field === "age") {
-        const year = parseInt(String(referenceValue), 10);
-        if (Number.isNaN(year)) return false;
         // floor(months / 12) is the whole-year age, so age == 5 covers that year through month 11.
         fieldValue = Math.floor(months / 12);
-        referenceValue = year;
       } else {
         fieldValue = months;
       }

@@ -100,6 +100,29 @@ describe("evaluateCondition age fields", () => {
     ).toBe(false);
   });
 
+  it("coerces string ageMonths reference values to numbers", () => {
+    const userData = user({ birthMonth: 1, birthYear: 2021 });
+
+    expect(
+      evaluateCondition({
+        userData,
+        condition: ageCondition("ageMonths", "66"),
+      })
+    ).toBe(true);
+    expect(
+      evaluateCondition({
+        userData,
+        condition: ageCondition("ageMonths", "66", "NOT_EQUAL"),
+      })
+    ).toBe(false);
+    expect(
+      evaluateCondition({
+        userData,
+        condition: ageCondition("ageMonths", "66", "GREATER_THAN_OR_EQUAL"),
+      })
+    ).toBe(true);
+  });
+
   it("fails age and ageMonths conditions for non-student users", () => {
     const userData = user({ userType: "teacher" });
 
