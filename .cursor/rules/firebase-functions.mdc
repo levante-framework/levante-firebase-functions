@@ -62,7 +62,6 @@ alwaysApply: true
 TODO: Add testing, Firestore rules files, and Firestore indexes files. 
 -- SKIP --
 * [Optional: If testing exists] Unit/integration tests are located in [e.g., @functions/src/test/] and use [e.g., Jest, Mocha].
-* [Optional: If testing exists] Use the Firebase Test SDK (@firebase/rules-unit-testing) for testing Firestore rules and interactions.
 
 * When writing Firestore queries or mutations, always consider the Firestore Security Rules defined in @firestore.rules. Assume rules might restrict direct access even from Functions unless explicitly allowed or using Admin SDK's bypass.
 * Refer to @firestore.indexes.json if complex queries are needed, as missing indexes can cause errors or performance issues.
