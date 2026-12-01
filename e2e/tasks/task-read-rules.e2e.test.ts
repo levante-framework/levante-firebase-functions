@@ -4,7 +4,9 @@ import {
   doc,
   getDoc,
   getDocs,
+  query,
   setDoc,
+  where,
 } from "firebase/firestore";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
@@ -31,6 +33,9 @@ describe("task and variant rules (e2e)", () => {
       name: "Draft",
       registered: false,
     });
+    await adminDb.doc("tasks/legacy-task").set({
+      name: "Legacy",
+    });
     await adminDb.doc("tasks/egma-math/variants/en-us").set({
       registered: true,
       params: { language: "en-US" },
@@ -45,21 +50,62 @@ describe("task and variant rules (e2e)", () => {
   afterEach(() => client.cleanup());
 
   describe("signed out", () => {
-    it("denies reading a task document", async () => {
+    it("reads a registered task document", async () => {
+      const snap = await getDoc(doc(client.db, "tasks/egma-math"));
+      expect(snap.exists()).toBe(true);
+    });
+
+    it("denies reading an unregistered task document", async () => {
       await expect(
-        getDoc(doc(client.db, "tasks/egma-math"))
+        getDoc(doc(client.db, "tasks/draft-task"))
       ).rejects.toMatchObject(PERMISSION_DENIED);
     });
 
-    it("denies listing the tasks collection", async () => {
+    it("denies reading a task document with no registered field", async () => {
+      await expect(
+        getDoc(doc(client.db, "tasks/legacy-task"))
+      ).rejects.toMatchObject(PERMISSION_DENIED);
+    });
+
+    it("lists registered tasks with a registered == true query", async () => {
+      const snap = await getDocs(
+        query(collection(client.db, "tasks"), where("registered", "==", true))
+      );
+      expect(snap.docs.map((d) => d.id)).toEqual(["egma-math"]);
+    });
+
+    it("denies listing the tasks collection without a filter", async () => {
       await expect(
         getDocs(collection(client.db, "tasks"))
       ).rejects.toMatchObject(PERMISSION_DENIED);
     });
 
-    it("denies reading a variant document", async () => {
+    it("reads a registered variant document", async () => {
+      const snap = await getDoc(
+        doc(client.db, "tasks/egma-math/variants/en-us")
+      );
+      expect(snap.exists()).toBe(true);
+    });
+
+    it("denies reading an unregistered variant document", async () => {
       await expect(
-        getDoc(doc(client.db, "tasks/egma-math/variants/en-us"))
+        getDoc(doc(client.db, "tasks/egma-math/variants/de-de"))
+      ).rejects.toMatchObject(PERMISSION_DENIED);
+    });
+
+    it("lists registered variants with a registered == true query", async () => {
+      const snap = await getDocs(
+        query(
+          collection(client.db, "tasks/egma-math/variants"),
+          where("registered", "==", true)
+        )
+      );
+      expect(snap.docs.map((d) => d.id)).toEqual(["en-us"]);
+    });
+
+    it("denies listing variants without a filter", async () => {
+      await expect(
+        getDocs(collection(client.db, "tasks/egma-math/variants"))
       ).rejects.toMatchObject(PERMISSION_DENIED);
     });
 

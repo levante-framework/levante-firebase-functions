@@ -293,12 +293,12 @@ service cloud.firestore {
         return true;
       }
 
-      allow read:   if isAuthed();
+      allow read:   if isAuthed() || (resource.data.registered == true);
       allow create: if isAuthed() && canCreateTask();
       allow update: if isAuthed() && canUpdateTaskWithPermission();
 
       match /variants/{variantId} {
-        allow read:   if isAuthed();
+        allow read:   if isAuthed() || (resource.data.registered == true);
         allow create: if isAuthed() && canCreateTask();
         allow update: if isAuthed() && canUpdateTaskWithPermission();
       }
