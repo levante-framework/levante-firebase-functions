@@ -104,9 +104,6 @@ export const cartoBasemapTile = onRequest(
       if (upstream.status !== 200) {
         logger.warn("Carto basemap upstream error", {
           status: upstream.status,
-          z: tile.z,
-          x: tile.x,
-          y: tile.y,
         });
         res.status(upstream.status === 404 ? 404 : 502).send("Bad Gateway");
         return;
@@ -121,9 +118,6 @@ export const cartoBasemapTile = onRequest(
       logger.error("Carto basemap proxy failed", {
         message: error instanceof Error ? error.message : String(error),
         code: axios.isAxiosError(error) ? error.code : undefined,
-        z: tile.z,
-        x: tile.x,
-        y: tile.y,
       });
 
       res.status(502).send("Bad Gateway");

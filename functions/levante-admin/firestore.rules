@@ -119,9 +119,60 @@ service cloud.firestore {
         return myData() || hasAdminPermission('users', 'read', getTargetUserSites()) || isParentOfUser();
       }
 
+      // A user may write `location` only as location_v1. Rules cannot check that
+      // an H3 index matches its center, so this checks the keys and the
+      // resolution relationship. Raw lat/lon does not fit this shape.
+      function isH3Cell(cell) {
+        return cell is map
+          && cell.keys().hasOnly(['h3Index', 'resolution', 'center'])
+          && cell.h3Index is string
+          && cell.h3Index.size() > 0
+          && cell.resolution is int
+          && cell.resolution >= 0
+          && cell.resolution <= 15
+          && cell.center is list
+          && cell.center.size() == 2
+          && cell.center[0] is number
+          && cell.center[0] >= -90
+          && cell.center[0] <= 90
+          && cell.center[1] is number
+          && cell.center[1] >= -180
+          && cell.center[1] <= 180;
+      }
+
+      function locationCellsConsistent(h3) {
+        return (!('baseline' in h3) || h3.baseline.resolution == 5)
+          && (!('baseline' in h3) || (('effective' in h3) && h3.effective.resolution >= 5))
+          && (('baseline' in h3) || !('effective' in h3) || h3.effective.resolution < 5);
+      }
+
+      function isLocationV1(location) {
+        return location is map
+          && location.keys().hasOnly(['schemaVersion', 'h3', 'population', 'computedAt'])
+          && location.schemaVersion == 'location_v1'
+          && location.h3 is map
+          && location.h3.keys().hasOnly(['baseline', 'effective'])
+          && (!('baseline' in location.h3) || isH3Cell(location.h3.baseline))
+          && (!('effective' in location.h3) || isH3Cell(location.h3.effective))
+          && locationCellsConsistent(location.h3)
+          && location.population is map
+          && location.population.keys().hasOnly(['source', 'threshold'])
+          && location.population.source in ['kontur', 'worldpop']
+          && location.population.threshold is int
+          && location.population.threshold > 0
+          && location.computedAt is string
+          && location.computedAt.size() > 0;
+      }
+
+      function locationWriteIsCoarse() {
+        return !request.resource.data.diff(resource.data).affectedKeys().hasAny(['location'])
+          || !('location' in request.resource.data)
+          || isLocationV1(request.resource.data.location);
+      }
+
       allow list: if isAuthed() && (getHighestRole() != 'participant')
       allow read: if isAuthed() && canReadUser();
-      allow update: if isAuthed() && myData()
+      allow update: if isAuthed() && myData() && locationWriteIsCoarse()
 
       match /surveyResponses/{responseId=**} { 
         allow read: if isAuthed() && (myData() || hasAdminPermission('users', 'read', getTargetUserSites())); 
