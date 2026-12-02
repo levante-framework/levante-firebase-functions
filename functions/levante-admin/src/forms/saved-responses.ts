@@ -15,11 +15,21 @@ export function savedResponsesFromData(
     responses[field.variableName] = value;
   }
 
+  const pageIndex = pageIndexFromDocument(data.pageIndex);
+
   return [
     {
       formVersion,
       status: data.status === "complete" ? "complete" : "draft",
       responses,
+      ...(pageIndex === undefined ? {} : { pageIndex }),
     },
   ];
+}
+
+function pageIndexFromDocument(value: unknown): number | undefined {
+  if (typeof value !== "number" || !Number.isInteger(value) || value < 0) {
+    return undefined;
+  }
+  return value;
 }

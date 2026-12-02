@@ -28,6 +28,15 @@ import { ORG_TYPE_TO_FORM_ID } from "./org-paths.js";
 import { findMissingRequiredFields } from "./validate-complete-answers.js";
 import { validateResponseShape } from "./validate-response-shape.js";
 
+function pageIndexFromParams(data: object): number | undefined {
+  if (!("pageIndex" in data)) return undefined;
+  const value = data.pageIndex;
+  if (typeof value !== "number" || !Number.isInteger(value) || value < 0) {
+    return undefined;
+  }
+  return value;
+}
+
 function responsesForWrite(
   responses: Record<string, unknown>
 ): Record<string, unknown> {
@@ -115,6 +124,7 @@ export const saveOrgInformation = onCall(
       });
     }
     const { orgType, orgId, formVersion, responses, status } = parsed.data;
+    const pageIndex = pageIndexFromParams(parsed.data);
 
     const requestingUid = request.auth.uid;
     const userRecord = await getAuth().getUser(requestingUid);
@@ -258,6 +268,7 @@ export const saveOrgInformation = onCall(
         formVersion,
         status,
         updatedAt: FieldValue.serverTimestamp(),
+        ...(pageIndex === undefined ? {} : { pageIndex }),
       };
       if (!existingSnap.exists) {
         payload.createdAt = FieldValue.serverTimestamp();

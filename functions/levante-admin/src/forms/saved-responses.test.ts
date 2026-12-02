@@ -55,6 +55,44 @@ describe("savedResponsesFromData", () => {
     ]);
   });
 
+  it("returns pageIndex when the document has one", () => {
+    expect(
+      savedResponsesFromData(
+        { sampleApproach: ["convenience"], status: "draft", pageIndex: 2 },
+        "v1",
+        fields
+      )
+    ).toEqual([
+      {
+        formVersion: "v1",
+        status: "draft",
+        responses: { sampleApproach: ["convenience"] },
+        pageIndex: 2,
+      },
+    ]);
+  });
+
+  it("returns pageIndex 0", () => {
+    expect(
+      savedResponsesFromData({ status: "draft", pageIndex: 0 }, "v1", fields)
+    ).toEqual([
+      {
+        formVersion: "v1",
+        status: "draft",
+        responses: {},
+        pageIndex: 0,
+      },
+    ]);
+  });
+
+  it("omits a pageIndex that is not a nonnegative integer", () => {
+    for (const pageIndex of [-1, 1.5, "2"]) {
+      expect(
+        savedResponsesFromData({ status: "draft", pageIndex }, "v1", fields)[0]
+      ).not.toHaveProperty("pageIndex");
+    }
+  });
+
   it("omits field keys that were not saved", () => {
     expect(
       savedResponsesFromData(
