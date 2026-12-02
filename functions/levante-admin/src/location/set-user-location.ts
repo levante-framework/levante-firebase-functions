@@ -22,7 +22,7 @@ export const setUserLocation = onCall(async (request) => {
 
   await getFirestore().collection("users").doc(uid).update({
     location: parsed.data,
-    lastUpdated: FieldValue.serverTimestamp(),
+    updatedAt: FieldValue.serverTimestamp(),
   });
 
   return { success: true };
