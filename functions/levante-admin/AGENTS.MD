@@ -38,7 +38,6 @@ Districts
 ### User Management
 - `createUsers`: Bulk create users with organization assignments
 - `linkUsers`: Connect related users (e.g., students to parents)
-- `setUidClaims`: Set custom authentication claims for users
 
 ### Organization Management
 - `upsertOrg`: Create or update organizations in the hierarchy

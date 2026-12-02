@@ -122,9 +122,6 @@ async function main() {
     password: options.superAdminPassword,
   });
 
-  console.log("Calling setUidClaims as seeded super admin...");
-  await runtime.callFunction("setUidClaims", {}, idToken);
-
   if (options.profile === "minimal") {
     console.log("=== MINIMAL FUNCTIONS-DRIVEN EMULATOR SEED COMPLETE ===");
     return;
