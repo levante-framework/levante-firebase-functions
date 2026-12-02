@@ -853,10 +853,8 @@ export { getUsersByOrg } from "./users/get-users-by-org.js";
 export { createUsers, syncCreatedUsersTask } from "./users/create-users.js";
 export { linkUsers } from "./users/link-users.js";
 export { cartoBasemapTile } from "./location/carto-basemap-tile.js";
-export {
-  populationKonturH3,
-  populationWorldpopH3,
-} from "./location/population-h3.js";
+export { populationKonturH3 } from "./location/population-h3.js";
+export { setUserLocation } from "./location/set-user-location.js";
 export { updateUsersInfo } from "./users/update-users-info.js";
 export { getOrgInformationStatus } from "./forms/get-org-information-status.js";
 export { loadFormDefinitions } from "./forms/load-form-definitions.js";
