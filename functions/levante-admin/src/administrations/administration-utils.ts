@@ -16,8 +16,6 @@ import _map from "lodash-es/map.js";
 import _fromPairs from "lodash-es/fromPairs.js";
 import type { IAdministration, IOrgsList } from "../interfaces.js";
 import { ORG_NAMES } from "../interfaces.js";
-import { removeOrgsFromAssignments } from "../assignments/assignment-utils.js";
-import { AdminStatsBufferRegistry } from "../assignments/admin-stats-buffer.js";
 import {
   chunkOrgs,
   getExhaustiveOrgs,
@@ -251,47 +249,6 @@ export const getAdministrationsFromOrgs = async ({
     administrations,
     administrationData,
   };
-};
-
-/**
- * Processes the removal of orgs for a specific user.
- *
- * @param {string} uid - The unique identifier for the user.
- * @param {IOrgsList} removedOrgs - An object containing the different org types and their corresponding org IDs that have been removed.
- * @returns {Promise<void>} A Promise that resolves when the process is completed.
- */
-export const processUserRemovedOrgs = async (
-  uid: string,
-  removedOrgs: IOrgsList
-) => {
-  logger.debug("Detected removed orgs", {
-    uid,
-    removedOrgSummary: summarizeOrgsForLog(removedOrgs),
-  });
-  const db = getFirestore();
-  await db.runTransaction(async (transaction) => {
-    const removedExhaustiveOrgs = await getExhaustiveOrgs({
-      orgs: removedOrgs,
-      transaction,
-      includeArchived: true,
-    });
-
-    const { administrations } = await getAdministrationsFromOrgs({
-      orgs: removedExhaustiveOrgs,
-      transaction,
-      restrictToOpenAdministrations: true, // Restrict to open assignments. If a user has been removed from an org, we want to keep old assignments that they completed.
-    });
-
-    const statsRegistry = new AdminStatsBufferRegistry(db);
-    await removeOrgsFromAssignments(
-      [uid],
-      administrations,
-      removedExhaustiveOrgs,
-      transaction,
-      statsRegistry
-    );
-    statsRegistry.flush(transaction);
-  });
 };
 
 /**

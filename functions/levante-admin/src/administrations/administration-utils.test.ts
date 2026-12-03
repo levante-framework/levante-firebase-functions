@@ -68,14 +68,6 @@ vi.mock("firebase-functions/v2/https", () => ({
   },
 }));
 
-vi.mock("../assignments/assignment-utils.js", () => ({
-  removeOrgsFromAssignments: vi.fn(),
-}));
-
-vi.mock("../assignments/admin-stats-buffer.js", () => ({
-  AdminStatsBufferRegistry: class AdminStatsBufferRegistry {},
-}));
-
 vi.mock("../orgs/org-utils.js", () => ({
   chunkOrgs: vi.fn(),
   getExhaustiveOrgs: vi.fn(),

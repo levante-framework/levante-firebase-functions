@@ -37,7 +37,6 @@ Districts
 
 ### User Management
 - `createUsers`: Bulk create users with organization assignments
-- `editUsers`: Update user information and organization memberships
 - `linkUsers`: Connect related users (e.g., students to parents)
 - `setUidClaims`: Set custom authentication claims for users
 
@@ -54,8 +53,7 @@ Districts
 
 ### Assignment Synchronization
 - Assignment sync is performed inline within the same transaction as create/update/delete (see `assignment-sync-in-transaction.ts`)
-- `syncAssignmentsForUserOrgChange`: Update assignments when user org memberships change (called from editUsers)
-- `processUserAddedOrgs`: Add assignments when a user gains org memberships (called from editUsers, createUsers)
+- `processUserAddedOrgs`: Add assignments when a user gains org memberships (called from createUsers)
 - `updateAssignmentsForOrgChunk`: Background task for bulk assignment add/update/remove (supports modes: add, update, remove)
 
 ### Assessment Tracking

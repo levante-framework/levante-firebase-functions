@@ -1,108 +1,14 @@
-import { getFirestore, FieldValue, FieldPath } from "firebase-admin/firestore";
+import { getFirestore, FieldValue } from "firebase-admin/firestore";
 import { logger } from "firebase-functions/v2";
-import _difference from "lodash-es/difference.js";
-import _fromPairs from "lodash-es/fromPairs.js";
-import _get from "lodash-es/get.js";
-import _isEmpty from "lodash-es/isEmpty.js";
-import _isEqual from "lodash-es/isEqual.js";
-import _map from "lodash-es/map.js";
-import _pick from "lodash-es/pick.js";
-import _reduce from "lodash-es/reduce.js";
-import _toPairs from "lodash-es/toPairs.js";
 import type { IAdministration, IOrgsList } from "../interfaces.js";
-import { ORG_NAMES } from "../interfaces.js";
-import {
-  enqueueAddUpdateTasksForAdministration,
-  processUserAddedOrgs,
-} from "../administrations/sync-administrations.js";
+import { enqueueAddUpdateTasksForAdministration } from "../administrations/sync-administrations.js";
 import { MAX_TRANSACTIONS } from "../utils/utils.js";
-import { processUserRemovedOrgs } from "../administrations/administration-utils.js";
 import {
   addAssignmentToUsers,
   removeOrgsFromAssignments,
   updateAssignmentForUsers,
 } from "./assignment-utils.js";
 import { AdminStatsBufferRegistry } from "./admin-stats-buffer.js";
-import {
-  summarizeIdListForLog,
-  summarizeOrgsForLog,
-} from "../utils/logging.js";
-
-export const syncAssignmentsForUserOrgChange = async ({
-  roarUid,
-  prevData,
-  currData,
-  userTypes = ["student", "parent", "teacher"],
-}: {
-  roarUid: string;
-  prevData: Record<string, unknown> | undefined;
-  currData: Record<string, unknown> | undefined;
-  userTypes?: string[];
-}) => {
-  if (!prevData || !currData) return;
-  const prevOrgs = _pick(prevData, ORG_NAMES);
-  const currOrgs = _pick(currData, ORG_NAMES);
-
-  if (userTypes.includes((currData?.userType as string) ?? "")) {
-    // The orgs data structure for users is different than for administrations.
-    // Each org is an object with fields `all`, `current`, and `dates`.
-    // We are only concerned with the `current` orgs.
-    // So we extract those and save to the variables `prevOrgLists` and `currOrgLists`.
-    const prevOrgLists = _fromPairs(
-      _map(_toPairs(prevOrgs), ([orgName, orgObj]) => [
-        orgName,
-        orgObj.current ?? [],
-      ])
-    );
-    const currOrgLists = _fromPairs(
-      _map(_toPairs(currOrgs), ([orgName, orgObj]) => [
-        orgName,
-        orgObj.current ?? [],
-      ])
-    );
-
-    logger.debug(`user ${roarUid} changed`, {
-      prevOrgSummary: summarizeOrgsForLog(prevOrgLists),
-      currOrgSummary: summarizeOrgsForLog(currOrgLists),
-    });
-
-    if (!_isEmpty(currOrgLists) && !_isEqual(prevOrgs, currOrgs)) {
-      const removedOrgs = _fromPairs(
-        _map(Object.entries(prevOrgLists), ([key, value]) => [
-          key,
-          _difference(value, currOrgLists[key]),
-        ])
-      ) as IOrgsList;
-
-      const numRemovedOrgs = _reduce(
-        removedOrgs,
-        (sum, value) => (value ? sum + value.length : sum),
-        0
-      );
-
-      if (numRemovedOrgs > 0) {
-        await processUserRemovedOrgs(roarUid, removedOrgs);
-      }
-
-      const addedOrgs = _fromPairs(
-        _map(Object.entries(currOrgLists), ([key, value]) => [
-          key,
-          _difference(value, prevOrgLists[key]),
-        ])
-      ) as IOrgsList;
-
-      const numAddedOrgs = _reduce(
-        addedOrgs,
-        (sum, value) => (value ? sum + value.length : sum),
-        0
-      );
-
-      if (numAddedOrgs > 0) {
-        await processUserAddedOrgs(roarUid, addedOrgs);
-      }
-    }
-  }
-};
 
 const BATCH_SIZE = 500;
 
