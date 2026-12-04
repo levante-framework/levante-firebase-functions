@@ -114,7 +114,8 @@ export const saveOrgInformation = onCall(
         })),
       });
     }
-    const { orgType, orgId, formVersion, responses, status } = parsed.data;
+    const { orgType, orgId, formVersion, responses, status, pageIndex } =
+      parsed.data;
 
     const requestingUid = request.auth.uid;
     const userRecord = await getAuth().getUser(requestingUid);
@@ -258,6 +259,7 @@ export const saveOrgInformation = onCall(
         formVersion,
         status,
         updatedAt: FieldValue.serverTimestamp(),
+        ...(pageIndex === undefined ? {} : { pageIndex }),
       };
       if (!existingSnap.exists) {
         payload.createdAt = FieldValue.serverTimestamp();
