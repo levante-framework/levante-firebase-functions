@@ -69,8 +69,8 @@ async function ensureSuperAdmin() {
     roarUid: uid,
     useNewPermissions: true,
     rolesSet: ["super_admin"],
-    siteRoles: {},
-    siteNames: {},
+    siteRoles: { any: ["super_admin"] },
+    siteNames: { any: "Any" },
     roles,
   };
 
