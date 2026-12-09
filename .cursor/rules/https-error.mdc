@@ -1,0 +1,57 @@
+---
+description: How to throw errors in Firebase onCall handlers
+alwaysApply: false
+---
+In `onCall` handlers, always throw `HttpsError` — never throw plain `Error` or return error shapes.
+
+```ts
+import { onCall, HttpsError } from "firebase-functions/v2/https";
+```
+
+## Choosing the right error code
+
+| Situation | Code |
+|---|---|
+| `request.auth` is null / no UID | `unauthenticated` |
+| User lacks permission for the resource, or their custom claims are missing/malformed | `permission-denied` |
+| A required field is missing or has the wrong type/format | `invalid-argument` |
+| A Firestore document the handler expected does not exist | `not-found` |
+| Trying to create a document that already exists | `already-exists` |
+| A precondition failed (e.g. account is archived, feature not enabled) | `failed-precondition` |
+| A Firestore transaction was aborted due to contention | `aborted` |
+| Unexpected/unhandled error | `internal` |
+| Feature is intentionally disabled or not yet built | `unimplemented` |
+
+## Examples from this codebase
+
+Auth guard at the top of every handler — `getAuthUserRecord` throws `unauthenticated` when `request.auth?.uid` is missing, so you rarely throw it by hand (see `permissions.mdc`):
+```ts
+const userRecord = await getAuthUserRecord(request.auth?.uid);
+```
+
+Permission checks via the helpers (don't hand-roll role/site checks — see `permissions.mdc`):
+```ts
+const allowed =
+  filterSitesByPermission(user, [siteId], {
+    resource: RESOURCES.USERS,
+    action: ACTIONS.READ,
+  }).length > 0;
+if (!allowed) {
+  throw new HttpsError("permission-denied", `You do not have access to site ${siteId}`);
+}
+```
+
+Missing document:
+```ts
+if (!snap.exists) {
+  throw new HttpsError("not-found", `School not found`, {
+    code: "school",
+    id: schoolId,
+  });
+}
+```
+
+## Don't / Do
+
+- **Don't** throw `new Error(...)` — the client receives a generic `INTERNAL` with no useful code. **Do** throw `new HttpsError(code, message)` so the client can branch on `error.code`.
+- **Don't** use `permission-denied` when the user simply isn't logged in. **Do** use `unauthenticated` so the client knows to redirect to login.

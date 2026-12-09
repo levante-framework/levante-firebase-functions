@@ -1,0 +1,96 @@
+---
+description: How to use permission-helpers.ts in onCall handlers (permissions-core integration)
+alwaysApply: false
+---
+
+Use `functions/levante-admin/src/utils/permission-helpers.ts` to authorize `onCall` handlers against the `@levante-framework/permissions-core` matrix. **Never re-implement role/site checks by reading `users/*` or `userClaims/*` Firestore docs** — that path is legacy.
+
+## Workflow for an onCall handler that needs permission checks
+
+1. Fetch the requester's Firebase Auth `UserRecord`: `const userRecord = await getAuthUserRecord(request.auth?.uid)`. It throws `unauthenticated` when the uid is missing, so there's no separate auth guard.
+2. Validate the requester's claims: `validateAuthClaims(userRecord)`. It parses `customClaims` against `LegacyClaimsSchema` and throws `permission-denied` when they're missing or malformed, returning the typed `LegacyClaims` if you need them (e.g. `claims.super_admin`). Do this before parsing input so auth failures take precedence.
+3. Validate the request shape. Throw `invalid-argument` for bad input.
+4. `await ensurePermissionsLoaded()` once before any permission call.
+5. Build the permissions user: `const user = buildPermissionsUserFromAuthRecord(userRecord)`.
+6. Pick the right helper from the table below, run the check, and throw `permission-denied` on failure.
+7. Proceed with the actual work.
+
+## Pick the right helper
+
+| Situation | Use |
+|---|---|
+| One or many `siteId`s, single `(resource, action)` pair, want the list of allowed sites | `filterSitesByPermission(user, siteIds, { resource, action, subResource? })` |
+| Single `siteId`, single check, want a boolean | `getPermissionService().canPerformSiteAction(user, siteId, RESOURCES.X, ACTIONS.Y, subResource?)` |
+| Cross-site / non-site-scoped action (e.g. super-admin operations) | `getPermissionService().canPerformGlobalAction(user, RESOURCES.X, ACTIONS.Y, subResource?)` |
+| Multiple checks for the same `siteId` in one go | `bulkCheckForSite(user, siteId, checks)` |
+| You only have a UID, not a `UserRecord` | `await buildPermissionsUserFromUid(uid)` |
+
+`resource` comes from `RESOURCES` (e.g. `ADMINS`, `USERS`, `GROUPS`, `ASSIGNMENTS`). `action` comes from `ACTIONS` (`CREATE`, `UPDATE`, `DELETE`, etc.). `subResource` is optional and used for sub-types like `ADMIN_SUB_RESOURCES.SUPER_ADMIN`. Import all three from `@levante-framework/permissions-core`.
+
+## Canonical example: site-scoped check with `filterSitesByPermission`
+
+```ts
+const userRecord = await getAuthUserRecord(request.auth?.uid);
+validateAuthClaims(userRecord);
+// ... validate request input ...
+await ensurePermissionsLoaded();
+const user = buildPermissionsUserFromAuthRecord(userRecord);
+
+const allowed = filterSitesByPermission(user, [siteId], {
+  resource: RESOURCES.ASSIGNMENTS,
+  action: ACTIONS.DELETE,
+}).length > 0;
+
+if (!allowed) {
+  throw new HttpsError(
+    "permission-denied",
+    `You do not have permission to delete assignments in site ${siteId}`
+  );
+}
+```
+
+## Canonical example: global (cross-site) check via `getPermissionService`
+
+```ts
+const permissionsService = getPermissionService();
+const allowed = permissionsService.canPerformGlobalAction(
+  user,
+  RESOURCES.ADMINS,
+  ACTIONS.CREATE,
+  ADMIN_SUB_RESOURCES.SUPER_ADMIN,
+);
+if (!allowed) {
+  throw new HttpsError("permission-denied", "You do not have permission to create super administrators");
+}
+```
+
+## Canonical example: filter a list of requested sites down to the allowed subset
+
+When the caller submits multiple sites, narrow the request rather than rejecting the whole call (when partial success is acceptable for the operation):
+
+```ts
+const allowedDistricts = filterSitesByPermission(user, requestedDistricts, {
+  resource: RESOURCES.ADMINS,
+  action: ACTIONS.CREATE,
+  subResource: "admin",
+});
+if (allowedDistricts.length === 0) {
+  throw new HttpsError("permission-denied", "You do not have permission to create administrators in the specified districts");
+}
+adminOrgs.districts = allowedDistricts;
+```
+
+## Don't / Do
+
+- **Don't** read `users/{uid}` from Firestore to inspect `userType` or a `roles` array for authorization. **Do** call `getAuthUserRecord(request.auth?.uid)` and pass the record to `buildPermissionsUserFromAuthRecord` — the matrix is driven by Auth custom claims (`siteRoles`, `siteNames`).
+- **Don't** call `service.loadPermissions(...)` or instantiate a new `PermissionService`/`CacheService`. **Do** use the singleton via `getPermissionService()` and rely on `ensurePermissionsLoaded()` to lazy-load on first use.
+- **Don't** skip `await ensurePermissionsLoaded()` before the first check in a handler — it's idempotent and cheap after the first call. **Do** call it once at the top of the permission block.
+- **Don't** hard-code role strings like `"super_admin"` or `"admin"`. **Do** use `ROLES.*`, `RESOURCES.*`, `ACTIONS.*`, and `ADMIN_SUB_RESOURCES.*` from `@levante-framework/permissions-core`.
+- **Don't** hand-roll the auth guard (`if (!request.auth?.uid) throw ...`) or fetch the record with `getAuth().getUser(uid)`. **Do** use `getAuthUserRecord(request.auth?.uid)` — it throws `unauthenticated` when the uid is absent, so the check lives in one place (see `https-error.mdc`).
+- **Don't** gate on `customClaims.useNewPermissions === true`, branch on `customClaims.super_admin === true`, or keep legacy fallback paths. **Do** call `validateAuthClaims(userRecord)` — it enforces `LegacyClaimsSchema` and rejects un-migrated/malformed claims with `permission-denied`. Use its returned `claims.super_admin` if you need a super-admin shortcut.
+
+## Reference files (load if needed)
+
+- `functions/levante-admin/src/utils/permission-helpers.ts` — full helper signatures and the Firestore audit-log sink
+- `functions/levante-admin/src/index.ts` — many real `onCall` examples (search for `filterSitesByPermission`); the `createAdministrator`/`updateAdministrator` handlers show the sub-resource pattern (search for `ADMIN_SUB_RESOURCES`)
+- `.cursor/rules/https-error.mdc` — which `HttpsError` code to throw
