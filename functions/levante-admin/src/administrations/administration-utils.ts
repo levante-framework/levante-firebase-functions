@@ -35,6 +35,8 @@ import {
   buildPermissionsUserFromAuthRecord,
   ensurePermissionsLoaded,
   filterSitesByPermission,
+  getAuthUserRecord,
+  validateAuthClaims,
 } from "../utils/permission-helpers.js";
 
 /**
@@ -495,7 +497,7 @@ const queryAdministrations = async ({
 };
 
 interface GetAdministrationsForAdministratorParams {
-  adminUid: string;
+  adminUid?: string;
   idsOnly?: boolean;
   restrictToOpenAdministrations?: boolean;
   siteId?: string;
@@ -511,25 +513,11 @@ export const getAdministrationsForAdministrator = async ({
   testData = null,
   verbose = false,
 }: GetAdministrationsForAdministratorParams) => {
-  const db = getFirestore();
+  const userRecord = await getAuthUserRecord(adminUid);
+  const claims = validateAuthClaims(userRecord);
+
   const trimmedSiteId = siteId?.trim() || undefined;
-
   if (trimmedSiteId) {
-    const userRecord = await getAuth().getUser(adminUid);
-    if (userRecord.customClaims?.useNewPermissions !== true) {
-      logger.warn(
-        "Permission denied for getting administrations: legacy permissions",
-        {
-          requestingUid: adminUid,
-          siteId: trimmedSiteId,
-        }
-      );
-      throw new HttpsError(
-        "permission-denied",
-        "New permission system must be enabled to get administrations"
-      );
-    }
-
     await ensurePermissionsLoaded();
     const user = buildPermissionsUserFromAuthRecord(userRecord);
     const allowed =
@@ -540,7 +528,7 @@ export const getAdministrationsForAdministrator = async ({
 
     if (!allowed) {
       logger.warn("Permission denied for getting administrations", {
-        requestingUid: adminUid,
+        requestingUid: userRecord.uid,
         siteId: trimmedSiteId,
       });
       throw new HttpsError(
@@ -548,19 +536,16 @@ export const getAdministrationsForAdministrator = async ({
         `You do not have permission to read administrations in site ${trimmedSiteId}`
       );
     }
-  }
-
-  if (!trimmedSiteId) {
-    const userRecord = await getAuth().getUser(adminUid);
-    if (userRecord.customClaims?.super_admin !== true) {
+  } else {
+    if (claims.super_admin !== true) {
       throw new HttpsError("invalid-argument", "siteId is required");
     }
-
     logger.debug(
-      `Requesting administrator ${adminUid} is a super admin. Returning all administrations`
+      `Requesting administrator ${userRecord.uid} is a super admin. Returning all administrations`
     );
   }
 
+  const db = getFirestore();
   return db.runTransaction(async (transaction) => {
     const administrations = await queryAdministrations({
       restrictToOpenAdministrations,
@@ -570,7 +555,7 @@ export const getAdministrationsForAdministrator = async ({
     });
 
     if (verbose) {
-      logger.debug(`Found administrations for ${adminUid}`, {
+      logger.debug(`Found administrations for ${userRecord.uid}`, {
         administrationSummary: summarizeAdministrationsForLog(administrations),
       });
     }
