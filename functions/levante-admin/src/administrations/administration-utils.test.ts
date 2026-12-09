@@ -129,7 +129,7 @@ const allowedUser = { uid: "admin-1", email: "admin@example.com", roles: [] };
 function mockAllowedSiteAccess(siteId = "site-1") {
   getAuthUserRecord.mockResolvedValue({
     uid: "admin-1",
-    customClaims: { useNewPermissions: true },
+    customClaims: {},
   });
   buildPermissionsUserFromAuthRecord.mockReturnValue(allowedUser);
   filterSitesByPermission.mockReturnValue([siteId]);
@@ -303,7 +303,7 @@ describe("queryAdministrations", () => {
     };
     getAuthUserRecord.mockResolvedValue({
       uid: "super-admin",
-      customClaims: { useNewPermissions: true },
+      customClaims: {},
     });
     buildPermissionsUserFromAuthRecord.mockReturnValue(superAdmin);
     filterSitesByPermission.mockReturnValue(["any-site"]);
