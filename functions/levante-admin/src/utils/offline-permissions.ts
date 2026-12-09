@@ -1,10 +1,11 @@
 import { ACTIONS, RESOURCES } from "@levante-framework/permissions-core";
-import { getAuth } from "firebase-admin/auth";
 import { HttpsError } from "firebase-functions/v2/https";
 import {
   buildPermissionsUserFromAuthRecord,
   ensurePermissionsLoaded,
   filterSitesByPermission,
+  getAuthUserRecord,
+  validateAuthClaims,
 } from "./permission-helpers.js";
 
 type Resource = (typeof RESOURCES)[keyof typeof RESOURCES];
@@ -12,9 +13,9 @@ type Action = (typeof ACTIONS)[keyof typeof ACTIONS];
 
 /**
  * Gate for the offline-launcher callables: the caller must be a super admin, or an
- * administrator allowed to perform `check` on at least one of `siteIds`. Uses the
- * permissions-core matrix when the caller is on the new permission system, and falls
- * back to requiring a non-participant `siteRoles` role at one of the sites otherwise.
+ * administrator allowed to perform `check` on at least one of `siteIds`, as determined
+ * by the permissions-core matrix. Rejects callers whose Auth claims are missing or
+ * malformed (see `validateAuthClaims`).
  */
 export async function assertSiteAccess(
   callerUid: string,
@@ -22,8 +23,8 @@ export async function assertSiteAccess(
   check: { resource: Resource; action: Action },
   what: string
 ): Promise<void> {
-  const record = await getAuth().getUser(callerUid);
-  const claims = (record.customClaims ?? {}) as Record<string, unknown>;
+  const record = await getAuthUserRecord(callerUid);
+  const claims = validateAuthClaims(record);
   if (claims.super_admin === true) return;
 
   if (siteIds.length === 0) {
@@ -33,20 +34,9 @@ export async function assertSiteAccess(
     );
   }
 
-  if (claims.useNewPermissions === true) {
-    await ensurePermissionsLoaded();
-    const user = buildPermissionsUserFromAuthRecord(record);
-    if (filterSitesByPermission(user, siteIds, check).length > 0) return;
-  } else {
-    const siteRoles = (claims.siteRoles ?? {}) as Record<string, unknown>;
-    const hasAdminRoleAtSite = siteIds.some((id) => {
-      const roles = siteRoles[id];
-      return (
-        Array.isArray(roles) && roles.some((role) => role !== "participant")
-      );
-    });
-    if (hasAdminRoleAtSite) return;
-  }
+  await ensurePermissionsLoaded();
+  const user = buildPermissionsUserFromAuthRecord(record);
+  if (filterSitesByPermission(user, siteIds, check).length > 0) return;
 
   throw new HttpsError(
     "permission-denied",
