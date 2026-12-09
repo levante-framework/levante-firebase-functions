@@ -11,6 +11,7 @@ import {
   clearAuth,
   clearFirestore,
   getClient,
+  legacyClaims,
   seedSystemPermissions,
   signInAs,
 } from "../app";
@@ -20,10 +21,7 @@ const OTHER_SITE = "site-2";
 const SCHOOL = "school-1";
 const UID = "u-user";
 
-const SITE_ADMIN_CLAIMS = {
-  useNewPermissions: true,
-  siteRoles: { [SITE]: ["site_admin"] },
-};
+const SITE_ADMIN_CLAIMS = legacyClaims({ [SITE]: ["site_admin"] });
 
 const validSiteLoad = (): LoadFormDefinitionsParams => ({
   orgType: "site",
@@ -153,7 +151,7 @@ describe("loadFormDefinitions (e2e)", () => {
   });
 
   it("rejects migrated callers with no site roles", async () => {
-    await signInAs(client, "u-no-roles", { useNewPermissions: true });
+    await signInAs(client, "u-no-roles", legacyClaims());
     await seedSite();
     await expect(loadFormDefinitions(validSiteLoad())).rejects.toMatchObject({
       code: "functions/permission-denied",
@@ -161,10 +159,11 @@ describe("loadFormDefinitions (e2e)", () => {
   });
 
   it("rejects callers without read access to the org's site", async () => {
-    await signInAs(client, "u-other", {
-      useNewPermissions: true,
-      siteRoles: { [OTHER_SITE]: ["site_admin"] },
-    });
+    await signInAs(
+      client,
+      "u-other",
+      legacyClaims({ [OTHER_SITE]: ["site_admin"] })
+    );
     await seedSchool();
 
     await expect(loadFormDefinitions(validSiteLoad())).rejects.toMatchObject({
