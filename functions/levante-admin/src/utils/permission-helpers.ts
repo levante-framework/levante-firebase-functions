@@ -198,7 +198,7 @@ export const getAuthUserRecord = async (uid?: string): Promise<UserRecord> => {
 export const validateAuthClaims = (userRecord: UserRecord): LegacyClaims => {
   const parsed = LegacyClaimsSchema.safeParse(userRecord.customClaims);
   if (!parsed.success) {
-    logger.error("Auth claims validation failed", {
+    logger.warn("Auth claims validation failed", {
       event: "auth_claims_validation_failed",
       uid: userRecord.uid,
       issues: parsed.error.issues.map((i) => ({
