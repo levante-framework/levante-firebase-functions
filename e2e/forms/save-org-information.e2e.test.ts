@@ -10,6 +10,7 @@ import {
   clearAuth,
   clearFirestore,
   getClient,
+  legacyClaims,
   seedSystemPermissions,
   signInAs,
 } from "../app";
@@ -20,10 +21,7 @@ const SCHOOL = "school-1";
 const SUPER_ADMIN_UID = "u-super";
 const SITE_ADMIN_UID = "u-admin";
 
-const SUPER_ADMIN_CLAIMS = {
-  useNewPermissions: true,
-  siteRoles: { [SITE]: ["super_admin"] },
-};
+const SUPER_ADMIN_CLAIMS = legacyClaims({ any: ["super_admin"] });
 
 const validSiteDraft = (): SaveOrgInformationParams => ({
   orgType: "site",
@@ -158,10 +156,11 @@ describe("saveOrgInformation (e2e)", () => {
 
   it("rejects callers without update permission on the org's site", async () => {
     // research_assistant has read-only access to groups.sites.
-    await signInAs(client, "u-ra", {
-      useNewPermissions: true,
-      siteRoles: { [SITE]: ["research_assistant"] },
-    });
+    await signInAs(
+      client,
+      "u-ra",
+      legacyClaims({ [SITE]: ["research_assistant"] })
+    );
     await adminDb.doc(`districts/${SITE}`).set({ name: "Site 1" });
 
     await expect(saveOrgInformation(validSiteDraft())).rejects.toMatchObject({
@@ -170,10 +169,11 @@ describe("saveOrgInformation (e2e)", () => {
   });
 
   it("rejects admins whose update permission is on a different site", async () => {
-    await signInAs(client, SITE_ADMIN_UID, {
-      useNewPermissions: true,
-      siteRoles: { [OTHER_SITE]: ["site_admin"] },
-    });
+    await signInAs(
+      client,
+      SITE_ADMIN_UID,
+      legacyClaims({ [OTHER_SITE]: ["site_admin"] })
+    );
     await adminDb.doc(`districts/${SITE}`).set({ name: "Site 1" });
 
     await expect(saveOrgInformation(validSiteDraft())).rejects.toMatchObject({
@@ -193,10 +193,11 @@ describe("saveOrgInformation (e2e)", () => {
   });
 
   it("allows a site admin to save org information for their own site", async () => {
-    await signInAs(client, SITE_ADMIN_UID, {
-      useNewPermissions: true,
-      siteRoles: { [SITE]: ["site_admin"] },
-    });
+    await signInAs(
+      client,
+      SITE_ADMIN_UID,
+      legacyClaims({ [SITE]: ["site_admin"] })
+    );
     await adminDb.doc(`districts/${SITE}`).set({ name: "Site 1" });
     await seedFormVersion("siteInformation", "version-1", siteFields);
 
