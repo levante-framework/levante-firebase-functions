@@ -3,7 +3,6 @@ import {
   type UpdateUsersInfoResult,
 } from "@levante-framework/levante-zod";
 import { ACTIONS, RESOURCES } from "@levante-framework/permissions-core";
-import { getAuth } from "firebase-admin/auth";
 import { FieldValue, getFirestore } from "firebase-admin/firestore";
 import { logger } from "firebase-functions/v2";
 import { HttpsError, onCall } from "firebase-functions/v2/https";
@@ -17,6 +16,8 @@ import {
   buildPermissionsUserFromAuthRecord,
   ensurePermissionsLoaded,
   filterSitesByPermission,
+  getAuthUserRecord,
+  validateAuthClaims,
 } from "../utils/permission-helpers.js";
 
 /**
@@ -39,9 +40,8 @@ import {
  */
 export const updateUsersInfo = onCall(
   async (req): Promise<UpdateUsersInfoResult> => {
-    const uid = req.auth?.uid;
-    if (!uid)
-      throw new HttpsError("unauthenticated", "User must be authenticated");
+    const userRecord = await getAuthUserRecord(req.auth?.uid);
+    validateAuthClaims(userRecord);
 
     const parsed = UpdateUsersInfoParamsSchema.safeParse(req.data);
     if (!parsed.success) {
@@ -54,20 +54,6 @@ export const updateUsersInfo = onCall(
       });
     }
     const { users } = parsed.data;
-
-    const userRecord = await getAuth().getUser(uid);
-    // Legacy permissions
-    // TODO: remove after migration
-    if (userRecord.customClaims?.useNewPermissions !== true) {
-      logger.warn(
-        "Permission denied for updating user info: legacy permissions",
-        { requestingUid: uid }
-      );
-      throw new HttpsError(
-        "permission-denied",
-        "New permission system must be enabled to update user info"
-      );
-    }
 
     const db = getFirestore();
     const usersRef = db.collection("users");
@@ -103,7 +89,7 @@ export const updateUsersInfo = onCall(
     });
     if (unauthorized.length > 0) {
       logger.warn("Permission denied for updating user info", {
-        requestingUid: uid,
+        requestingUid: userRecord.uid,
         uids: unauthorized.map((snap) => snap.id),
       });
       throw new HttpsError(
