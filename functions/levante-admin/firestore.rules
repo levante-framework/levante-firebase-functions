@@ -121,7 +121,8 @@ service cloud.firestore {
 
       allow list: if isAuthed() && (getHighestRole() != 'participant')
       allow read: if isAuthed() && canReadUser();
-      allow update: if isAuthed() && myData()
+      // `location` is written by setUserLocation. A client update cannot change it.
+      allow update: if isAuthed() && myData() && keysNotUpdated(['location'])
 
       match /surveyResponses/{responseId=**} { 
         allow read: if isAuthed() && (myData() || hasAdminPermission('users', 'read', getTargetUserSites())); 
