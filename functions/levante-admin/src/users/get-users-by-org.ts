@@ -3,7 +3,6 @@ import {
   type GetUsersByOrgResult,
 } from "@levante-framework/levante-zod";
 import { ACTIONS, RESOURCES } from "@levante-framework/permissions-core";
-import { getAuth } from "firebase-admin/auth";
 import { FieldPath, getFirestore } from "firebase-admin/firestore";
 import { logger } from "firebase-functions/v2";
 import { HttpsError, onCall } from "firebase-functions/v2/https";
@@ -13,14 +12,15 @@ import {
   buildPermissionsUserFromAuthRecord,
   ensurePermissionsLoaded,
   filterSitesByPermission,
+  getAuthUserRecord,
+  validateAuthClaims,
 } from "../utils/permission-helpers.js";
 import { ROAR_TO_LEVANTE_USERTYPE } from "./user-utils.js";
 
 export const getUsersByOrg = onCall(
   async (req): Promise<GetUsersByOrgResult> => {
-    const uid = req.auth?.uid;
-    if (!uid)
-      throw new HttpsError("unauthenticated", "User must be authenticated");
+    const userRecord = await getAuthUserRecord(req.auth?.uid);
+    validateAuthClaims(userRecord);
 
     const parsed = GetUsersByOrgParamsSchema.safeParse(req.data);
     if (!parsed.success) {
@@ -34,23 +34,6 @@ export const getUsersByOrg = onCall(
     }
     const { orgType, orgId } = parsed.data;
 
-    const auth = getAuth();
-    const userRecord = await auth.getUser(uid);
-    // Legacy permissions
-    // TODO: remove after migration
-    if (userRecord.customClaims?.useNewPermissions !== true) {
-      logger.warn(
-        "Permission denied for getting users by org: legacy permissions",
-        {
-          requestingUid: uid,
-        }
-      );
-      throw new HttpsError(
-        "permission-denied",
-        "New permission system must be enabled to get users by org"
-      );
-    }
-
     const db = getFirestore();
     const siteId = await resolveSiteId(db, orgType, orgId);
 
@@ -63,7 +46,7 @@ export const getUsersByOrg = onCall(
       }).length > 0;
     if (!allowed) {
       logger.warn("Permission denied for getting users by org", {
-        requestingUid: uid,
+        requestingUid: userRecord.uid,
         orgType,
         orgId,
         siteId,
