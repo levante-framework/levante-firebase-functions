@@ -174,11 +174,14 @@ export const updateAdministratorRoles = async ({
   });
 
   const updatedRoleClaims = buildRoleClaimsStructure(sanitizedRoles);
-  const updatedClaims = {
+  const updatedClaims: Record<string, unknown> = {
     ...updatedRoleClaims,
     useNewPermissions: true,
     adminUid: context.adminUid,
   };
+  if (updatedRoleClaims.rolesSet.includes(ROLES.SUPER_ADMIN)) {
+    updatedClaims.super_admin = true;
+  }
 
   await auth.setCustomUserClaims(context.adminUid, updatedClaims);
 
@@ -276,11 +279,14 @@ export const removeAdministratorRoles = async ({
   });
 
   const updatedRoleClaims = buildRoleClaimsStructure(remainingRoles);
-  const updatedClaims = {
+  const updatedClaims: Record<string, unknown> = {
     ...updatedRoleClaims,
     useNewPermissions: true,
     adminUid: context.adminUid,
   };
+  if (updatedRoleClaims.rolesSet.includes(ROLES.SUPER_ADMIN)) {
+    updatedClaims.super_admin = true;
+  }
 
   await auth.setCustomUserClaims(context.adminUid, updatedClaims);
 
