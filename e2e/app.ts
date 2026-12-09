@@ -1,15 +1,15 @@
-import { initializeApp as initClientApp, deleteApp } from "firebase/app";
+import { deleteApp, initializeApp as initClientApp } from "firebase/app";
 import {
-  getAuth as getClientAuth,
   connectAuthEmulator,
+  getAuth as getClientAuth,
   signInWithCustomToken,
 } from "firebase/auth";
 import {
-  getFunctions,
   connectFunctionsEmulator,
+  getFunctions,
   httpsCallable,
 } from "firebase/functions";
-import { initializeApp as initAdminApp, getApps } from "firebase-admin/app";
+import { getApps, initializeApp as initAdminApp } from "firebase-admin/app";
 import { getAuth as getAdminAuth } from "firebase-admin/auth";
 import { getFirestore } from "firebase-admin/firestore";
 
@@ -37,6 +37,26 @@ export function getClient() {
     auth,
     call: <I, O>(name: string) => httpsCallable<I, O>(functions, name),
     cleanup: () => deleteApp(app),
+  };
+}
+
+// Builds schema-valid legacy Auth custom claims from a siteId -> roles map,
+// deriving `rolesSet` and `siteNames` the same way production claims are built.
+// Matches `LegacyClaimsSchema`, which `validateAuthClaims` enforces on callers.
+export function legacyClaims(
+  siteRoles: Record<string, string[]> = {}
+): Record<string, unknown> {
+  const rolesSet = Array.from(new Set(Object.values(siteRoles).flat()));
+  return {
+    useNewPermissions: true,
+    rolesSet,
+    siteNames: Object.fromEntries(
+      Object.keys(siteRoles).map((siteId) => [siteId, siteId])
+    ),
+    siteRoles,
+    // The schema requires `super_admin: true` whenever rolesSet includes it,
+    // and that the role live under the "any" site key.
+    ...(rolesSet.includes("super_admin") ? { super_admin: true } : {}),
   };
 }
 
