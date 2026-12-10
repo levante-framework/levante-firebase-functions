@@ -7,7 +7,6 @@ import {
   GROUP_SUB_RESOURCES,
   RESOURCES,
 } from "@levante-framework/permissions-core";
-import { getAuth } from "firebase-admin/auth";
 import { type DocumentSnapshot, getFirestore } from "firebase-admin/firestore";
 import { logger } from "firebase-functions/v2";
 import { HttpsError, onCall } from "firebase-functions/v2/https";
@@ -16,6 +15,8 @@ import {
   buildPermissionsUserFromAuthRecord,
   ensurePermissionsLoaded,
   filterSitesByPermission,
+  getAuthUserRecord,
+  validateAuthClaims,
 } from "../utils/permission-helpers.js";
 import { resolveRegisteredFormVersion } from "./registered-form-version.js";
 
@@ -35,9 +36,8 @@ function resultFromAnswer(orgId: string, status: unknown): OrgStatusResult {
 
 export const getOrgInformationStatus = onCall(
   async (request): Promise<GetOrgInformationStatusResult> => {
-    if (!request.auth) {
-      throw new HttpsError("unauthenticated", "User must be authenticated");
-    }
+    const userRecord = await getAuthUserRecord(request.auth?.uid);
+    validateAuthClaims(userRecord);
 
     const parsed = GetOrgInformationStatusParamsSchema.safeParse(request.data);
     if (!parsed.success) {
@@ -50,16 +50,6 @@ export const getOrgInformationStatus = onCall(
       });
     }
     const { orgType, orgIds } = parsed.data;
-
-    const userRecord = await getAuth().getUser(request.auth.uid);
-    // Legacy permissions
-    // TODO: remove after migration
-    if (userRecord.customClaims?.useNewPermissions !== true) {
-      throw new HttpsError(
-        "permission-denied",
-        "New permission system must be enabled to get org information status"
-      );
-    }
 
     const db = getFirestore();
     const orgCollection = ORG_TYPE_TO_COLLECTION[orgType];
@@ -108,7 +98,7 @@ export const getOrgInformationStatus = onCall(
       });
       if (allowed.length !== siteIds.length) {
         logger.warn("Permission denied for getting org information status", {
-          requestingUid: request.auth.uid,
+          requestingUid: userRecord.uid,
           orgType,
           siteIds: siteIds.filter((siteId) => !allowed.includes(siteId)),
         });

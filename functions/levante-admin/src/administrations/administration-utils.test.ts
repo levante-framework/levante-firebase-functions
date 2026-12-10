@@ -26,14 +26,17 @@ const {
   buildPermissionsUserFromAuthRecord,
   ensurePermissionsLoaded,
   filterSitesByPermission,
+  validateAuthClaims,
+  getAuthUserRecord,
   getAuth,
-  getUser,
 } = vi.hoisted(() => {
   const getUser = vi.fn();
   return {
     buildPermissionsUserFromAuthRecord: vi.fn(),
     ensurePermissionsLoaded: vi.fn(),
     filterSitesByPermission: vi.fn(),
+    validateAuthClaims: vi.fn(),
+    getAuthUserRecord: vi.fn(),
     getAuth: vi.fn(() => ({ getUser })),
     getUser,
   };
@@ -47,6 +50,8 @@ vi.mock("../utils/permission-helpers.js", () => ({
   buildPermissionsUserFromAuthRecord,
   ensurePermissionsLoaded,
   filterSitesByPermission,
+  validateAuthClaims,
+  getAuthUserRecord,
 }));
 
 vi.mock("firebase-functions/v2", () => ({
@@ -122,8 +127,9 @@ function mockFirestore(adminDocs: AdminDoc[] = []) {
 const allowedUser = { uid: "admin-1", email: "admin@example.com", roles: [] };
 
 function mockAllowedSiteAccess(siteId = "site-1") {
-  getUser.mockResolvedValue({
-    customClaims: { useNewPermissions: true },
+  getAuthUserRecord.mockResolvedValue({
+    uid: "admin-1",
+    customClaims: {},
   });
   buildPermissionsUserFromAuthRecord.mockReturnValue(allowedUser);
   filterSitesByPermission.mockReturnValue([siteId]);
@@ -222,14 +228,18 @@ describe("queryAdministrations", () => {
   });
 
   it("does not call where when a super admin requests all administrations", async () => {
-    getUser.mockResolvedValue({ customClaims: { super_admin: true } });
+    getAuthUserRecord.mockResolvedValue({
+      uid: "super-admin",
+      customClaims: { super_admin: true },
+    });
+    validateAuthClaims.mockReturnValueOnce({ super_admin: true });
     const { administrationsQuery } = mockFirestore();
 
     await getAdministrationsForAdministrator({
       adminUid: "super-admin",
     });
 
-    expect(getUser).toHaveBeenCalledWith("super-admin");
+    expect(getAuthUserRecord).toHaveBeenCalledWith("super-admin");
     expect(filterWhere).not.toHaveBeenCalled();
     expect(filterAnd).not.toHaveBeenCalled();
     expect(administrationsQuery.where).not.toHaveBeenCalled();
@@ -271,8 +281,7 @@ describe("queryAdministrations", () => {
       siteId: "site-1",
     });
 
-    expect(getAuth).toHaveBeenCalledTimes(1);
-    expect(getUser).toHaveBeenCalledWith("admin-1");
+    expect(getAuthUserRecord).toHaveBeenCalledWith("admin-1");
     expect(ensurePermissionsLoaded).toHaveBeenCalledTimes(1);
     expect(buildPermissionsUserFromAuthRecord).toHaveBeenCalledTimes(1);
     expect(filterSitesByPermission).toHaveBeenCalledWith(
@@ -292,8 +301,9 @@ describe("queryAdministrations", () => {
       email: "super@example.com",
       roles: [{ siteId: "hq", role: "super_admin" }],
     };
-    getUser.mockResolvedValue({
-      customClaims: { useNewPermissions: true },
+    getAuthUserRecord.mockResolvedValue({
+      uid: "super-admin",
+      customClaims: {},
     });
     buildPermissionsUserFromAuthRecord.mockReturnValue(superAdmin);
     filterSitesByPermission.mockReturnValue(["any-site"]);
@@ -334,8 +344,15 @@ describe("queryAdministrations", () => {
     expect(administrationsQuery.where).not.toHaveBeenCalled();
   });
 
-  it("denies access when useNewPermissions is missing", async () => {
-    getUser.mockResolvedValue({ customClaims: {} });
+  it("denies access when auth claims are invalid", async () => {
+    getAuthUserRecord.mockResolvedValue({ uid: "admin-1", customClaims: {} });
+    validateAuthClaims.mockImplementationOnce(() => {
+      const error = new Error(
+        "Your account is not set up correctly. Please contact support."
+      ) as Error & { code: string };
+      error.code = "permission-denied";
+      throw error;
+    });
     const { db, administrationsQuery } = mockFirestore();
 
     await expect(
@@ -345,7 +362,7 @@ describe("queryAdministrations", () => {
       })
     ).rejects.toMatchObject({
       code: "permission-denied",
-      message: "New permission system must be enabled to get administrations",
+      message: "Your account is not set up correctly. Please contact support.",
     });
 
     expect(ensurePermissionsLoaded).not.toHaveBeenCalled();

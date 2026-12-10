@@ -1,8 +1,6 @@
 /* eslint-disable @typescript-eslint/no-non-null-assertion */
 import "./set-global-options.js";
 import * as admin from "firebase-admin/app";
-import { getAuth } from "firebase-admin/auth";
-import { getFirestore } from "firebase-admin/firestore";
 import { logger } from "firebase-functions/v2";
 import { onCall, HttpsError } from "firebase-functions/v2/https";
 import {
@@ -15,6 +13,8 @@ import {
   buildPermissionsUserFromAuthRecord,
   filterSitesByPermission,
   getPermissionService,
+  getAuthUserRecord,
+  validateAuthClaims,
 } from "./utils/permission-helpers.js";
 import { onDocumentWritten } from "firebase-functions/v2/firestore";
 import { _createAdministratorWithRoles } from "./users/create-administrator.js";
@@ -56,24 +56,11 @@ ensurePermissionsLoaded().catch((error) =>
 );
 
 export const createAdministrator = onCall(async (request) => {
-  const requesterAdminUid = request.auth?.uid;
-  if (!requesterAdminUid) {
-    throw new HttpsError("unauthenticated", "User must be authenticated");
-  }
+  const requesterRecord = await getAuthUserRecord(request.auth?.uid);
+  validateAuthClaims(requesterRecord);
+  const requesterAdminUid = requesterRecord.uid;
 
   const { email, name, roles, isTestData = false } = request.data ?? {};
-
-  const auth = getAuth();
-  const requesterRecord = await auth.getUser(requesterAdminUid);
-  const customClaims: any = requesterRecord.customClaims || {};
-  const useNewPermissions = customClaims.useNewPermissions === true;
-
-  if (!useNewPermissions) {
-    throw new HttpsError(
-      "permission-denied",
-      "New permission system must be enabled to create administrators with roles"
-    );
-  }
 
   const sanitizedRoles = sanitizeRoles(roles);
   if (sanitizedRoles.length === 0) {
@@ -121,10 +108,8 @@ export const createAdministrator = onCall(async (request) => {
 });
 
 export const updateAdministrator = onCall(async (request) => {
-  const requesterAdminUid = request.auth?.uid;
-  if (!requesterAdminUid) {
-    throw new HttpsError("unauthenticated", "User must be authenticated");
-  }
+  const requesterRecord = await getAuthUserRecord(request.auth?.uid);
+  validateAuthClaims(requesterRecord);
 
   const adminUidInput = request.data?.adminUid;
   if (typeof adminUidInput !== "string" || adminUidInput.trim().length === 0) {
@@ -145,18 +130,6 @@ export const updateAdministrator = onCall(async (request) => {
     throw new HttpsError(
       "invalid-argument",
       "A non-empty roles array is required"
-    );
-  }
-
-  const auth = getAuth();
-  const requesterRecord = await auth.getUser(requesterAdminUid);
-  const customClaims: any = requesterRecord.customClaims || {};
-  const useNewPermissions = customClaims.useNewPermissions === true;
-
-  if (!useNewPermissions) {
-    throw new HttpsError(
-      "permission-denied",
-      "New permission system must be enabled to update administrators with roles"
     );
   }
 
@@ -202,22 +175,9 @@ export const updateAdministrator = onCall(async (request) => {
 });
 
 export const createUpdateSuperAdmin = onCall(async (request) => {
-  const requesterAdminUid = request.auth?.uid;
-  if (!requesterAdminUid) {
-    throw new HttpsError("unauthenticated", "User must be authenticated");
-  }
-
-  const auth = getAuth();
-  const requesterRecord = await auth.getUser(requesterAdminUid);
-  const customClaims: any = requesterRecord.customClaims || {};
-  const useNewPermissions = customClaims.useNewPermissions === true;
-
-  if (!useNewPermissions) {
-    throw new HttpsError(
-      "permission-denied",
-      "New permission system must be enabled to create or update super administrators"
-    );
-  }
+  const requesterRecord = await getAuthUserRecord(request.auth?.uid);
+  validateAuthClaims(requesterRecord);
+  const requesterAdminUid = requesterRecord.uid;
 
   await ensurePermissionsLoaded();
   return runCreateUpdateSuperAdmin({
@@ -232,10 +192,8 @@ export const createUpdateSuperAdmin = onCall(async (request) => {
 });
 
 export const removeAdministratorFromSite = onCall(async (request) => {
-  const requesterAdminUid = request.auth?.uid;
-  if (!requesterAdminUid) {
-    throw new HttpsError("unauthenticated", "User must be authenticated");
-  }
+  const requesterRecord = await getAuthUserRecord(request.auth?.uid);
+  validateAuthClaims(requesterRecord);
 
   const adminUidInput = request.data?.adminUid;
   if (typeof adminUidInput !== "string" || adminUidInput.trim().length === 0) {
@@ -245,18 +203,6 @@ export const removeAdministratorFromSite = onCall(async (request) => {
   const siteIdInput = request.data?.siteId;
   if (typeof siteIdInput !== "string" || siteIdInput.trim().length === 0) {
     throw new HttpsError("invalid-argument", "A valid siteId is required");
-  }
-
-  const auth = getAuth();
-  const requesterRecord = await auth.getUser(requesterAdminUid);
-  const customClaims: any = requesterRecord.customClaims || {};
-  const useNewPermissions = customClaims.useNewPermissions === true;
-
-  if (!useNewPermissions) {
-    throw new HttpsError(
-      "permission-denied",
-      "New permission system must be enabled to remove administrators from sites"
-    );
   }
 
   await ensurePermissionsLoaded();
@@ -335,7 +281,7 @@ export const saveSurveyResponses = onCall(
 );
 
 export const getAdministrations = onCall(async (request) => {
-  const adminUid = request.auth!.uid;
+  const adminUid = request.auth?.uid;
 
   const idsOnly = request.data.idsOnly ?? true;
   const restrictToOpenAdministrations =
@@ -428,13 +374,11 @@ export const unenrollOrgTask = onTaskDispatched(
 );
 
 export const upsertOrg = onCall(async (request) => {
-  const requestingUid = request.auth?.uid;
   const groupData = request.data as OrgData;
 
-  if (!requestingUid) {
-    logger.error("User is not authenticated.");
-    throw new HttpsError("unauthenticated", "User must be authenticated.");
-  }
+  const userRecord = await getAuthUserRecord(request.auth?.uid);
+  validateAuthClaims(userRecord);
+  const requestingUid = userRecord.uid;
 
   if (!groupData || typeof groupData !== "object") {
     logger.error("Invalid groupData provided.", { groupData });
@@ -451,72 +395,62 @@ export const upsertOrg = onCall(async (request) => {
   }
 
   try {
-    const auth = getAuth();
-    const userRecord = await auth.getUser(requestingUid);
-    const customClaims: any = userRecord.customClaims || {};
-    const useNewPermissions = customClaims.useNewPermissions === true;
+    await ensurePermissionsLoaded();
+    const user = buildPermissionsUserFromAuthRecord(userRecord);
 
-    if (useNewPermissions) {
-      await ensurePermissionsLoaded();
-      const user = buildPermissionsUserFromAuthRecord(userRecord);
+    const groupType =
+      groupData.type as keyof typeof ORG_COLLECTION_TO_SUBRESOURCE;
+    const subResource = ORG_COLLECTION_TO_SUBRESOURCE[groupType];
 
-      const groupType =
-        groupData.type as keyof typeof ORG_COLLECTION_TO_SUBRESOURCE;
-      const subResource = ORG_COLLECTION_TO_SUBRESOURCE[groupType];
+    if (!subResource) {
+      logger.error("Unsupported group type for permission check", {
+        groupType,
+      });
+      throw new HttpsError(
+        "invalid-argument",
+        `Unsupported group type: ${groupType}`
+      );
+    }
 
-      if (!subResource) {
-        logger.error("Unsupported group type for permission check", {
-          groupType,
-        });
-        throw new HttpsError(
-          "invalid-argument",
-          `Unsupported group type: ${groupType}`
-        );
-      }
+    const groupId = typeof groupData.id === "string" ? groupData.id : undefined;
+    const rawSiteId =
+      (groupData.districtId as string | undefined) ||
+      (groupData.parentOrgId as string | undefined) ||
+      (groupData.siteId as string | undefined);
+    const siteId = typeof rawSiteId === "string" ? rawSiteId.trim() : undefined;
 
-      const groupId =
-        typeof groupData.id === "string" ? groupData.id : undefined;
-      const rawSiteId =
-        (groupData.districtId as string | undefined) ||
-        (groupData.parentOrgId as string | undefined) ||
-        (groupData.siteId as string | undefined);
-      const siteId =
-        typeof rawSiteId === "string" ? rawSiteId.trim() : undefined;
-      console.log("siteId:  ", siteId);
+    if (groupData.type !== "districts" && !siteId) {
+      logger.error("Missing site identifier for group upsert", {
+        requestingUid,
+        groupType,
+      });
+      throw new HttpsError(
+        "invalid-argument",
+        "A siteId is required to create or update groups"
+      );
+    }
 
-      if (groupData.type !== "districts" && !siteId) {
-        logger.error("Missing site identifier for group upsert", {
-          requestingUid,
-          groupType,
-        });
-        throw new HttpsError(
-          "invalid-argument",
-          "A siteId is required to create or update groups"
-        );
-      }
+    const action = groupId ? ACTIONS.UPDATE : ACTIONS.CREATE;
+    const allowed =
+      filterSitesByPermission(user, [siteId!], {
+        resource: RESOURCES.GROUPS,
+        action,
+        subResource,
+      }).length > 0;
 
-      const action = groupId ? ACTIONS.UPDATE : ACTIONS.CREATE;
-      const allowed =
-        filterSitesByPermission(user, [siteId!], {
-          resource: RESOURCES.GROUPS,
-          action,
-          subResource,
-        }).length > 0;
-
-      if (!allowed) {
-        logger.error("Permission denied for group upsert", {
-          requestingUid,
-          groupType,
-          subResource,
-          groupId,
-          siteId,
-          action,
-        });
-        throw new HttpsError(
-          "permission-denied",
-          `You do not have permission to ${action} ${groupType} in site ${siteId}`
-        );
-      }
+    if (!allowed) {
+      logger.error("Permission denied for group upsert", {
+        requestingUid,
+        groupType,
+        subResource,
+        groupId,
+        siteId,
+        action,
+      });
+      throw new HttpsError(
+        "permission-denied",
+        `You do not have permission to ${action} ${groupType} in site ${siteId}`
+      );
     }
   } catch (err) {
     if (err instanceof HttpsError) throw err;
@@ -542,13 +476,11 @@ export const upsertOrg = onCall(async (request) => {
 });
 
 export const deleteOrgFunction = onCall(async (request) => {
-  const requestingUid = request.auth?.uid;
   const { orgsCollection, orgId, recursive = true } = request.data;
 
-  if (!requestingUid) {
-    logger.error("User is not authenticated.");
-    throw new HttpsError("unauthenticated", "User must be authenticated.");
-  }
+  const userRecord = await getAuthUserRecord(request.auth?.uid);
+  validateAuthClaims(userRecord);
+  const requestingUid = userRecord.uid;
 
   if (!orgsCollection || !orgId) {
     logger.error("Missing required parameters.", { orgsCollection, orgId });
@@ -569,69 +501,54 @@ export const deleteOrgFunction = onCall(async (request) => {
   }
 
   try {
-    const auth = getAuth();
-    const userRecord = await auth.getUser(requestingUid);
-    const customClaims: any = userRecord.customClaims || {};
-    const useNewPermissions = customClaims.useNewPermissions === true;
+    await ensurePermissionsLoaded();
+    const user = buildPermissionsUserFromAuthRecord(userRecord);
 
-    if (useNewPermissions) {
-      await ensurePermissionsLoaded();
-      const user = buildPermissionsUserFromAuthRecord(userRecord);
+    const subResource = orgsCollection;
 
-      const subResource = orgsCollection;
+    if (!subResource) {
+      logger.error("Unsupported organization collection for delete", {
+        orgsCollection,
+      });
+      throw new HttpsError(
+        "invalid-argument",
+        `Unsupported organization type: ${orgsCollection}`
+      );
+    }
 
-      if (!subResource) {
-        logger.error("Unsupported organization collection for delete", {
-          orgsCollection,
-        });
-        throw new HttpsError(
-          "invalid-argument",
-          `Unsupported organization type: ${orgsCollection}`
-        );
-      }
+    const siteId = request.data.siteId;
 
-      const siteId = request.data.siteId;
+    if (!siteId) {
+      logger.error("Missing site identifier for org delete", {
+        requestingUid,
+        orgsCollection,
+        orgId,
+      });
+      throw new HttpsError(
+        "invalid-argument",
+        "A siteId (e.g. districtId) is required to delete organizations"
+      );
+    }
 
-      if (!siteId) {
-        logger.error("Missing site identifier for org delete", {
-          requestingUid,
-          orgsCollection,
-          orgId,
-        });
-        throw new HttpsError(
-          "invalid-argument",
-          "A siteId (e.g. districtId) is required to delete organizations"
-        );
-      }
+    const allowed =
+      filterSitesByPermission(user, [siteId], {
+        resource: RESOURCES.GROUPS,
+        action: ACTIONS.DELETE,
+        subResource,
+      }).length > 0;
 
-      const allowed =
-        filterSitesByPermission(user, [siteId], {
-          resource: RESOURCES.GROUPS,
-          action: ACTIONS.DELETE,
-          subResource,
-        }).length > 0;
-
-      if (!allowed) {
-        logger.error("Permission denied for org delete", {
-          requestingUid,
-          orgsCollection,
-          subResource,
-          orgId,
-          siteId,
-        });
-        throw new HttpsError(
-          "permission-denied",
-          `You do not have permission to delete ${orgsCollection} in site ${siteId}`
-        );
-      }
-    } else {
-      if (customClaims.super_admin !== true) {
-        logger.error("User is not a super admin.", { requestingUid });
-        throw new HttpsError(
-          "permission-denied",
-          "You must be a super admin to delete an organization."
-        );
-      }
+    if (!allowed) {
+      logger.error("Permission denied for org delete", {
+        requestingUid,
+        orgsCollection,
+        subResource,
+        orgId,
+        siteId,
+      });
+      throw new HttpsError(
+        "permission-denied",
+        `You do not have permission to delete ${orgsCollection} in site ${siteId}`
+      );
     }
   } catch (err) {
     if (err instanceof HttpsError) throw err;
@@ -657,13 +574,11 @@ export const deleteOrgFunction = onCall(async (request) => {
 });
 
 export const deleteAdministration = onCall(async (request) => {
-  const requestingUid = request.auth?.uid;
   const { administrationId } = request.data;
 
-  if (!requestingUid) {
-    logger.error("User is not authenticated.");
-    throw new HttpsError("unauthenticated", "User must be authenticated.");
-  }
+  const userRecord = await getAuthUserRecord(request.auth?.uid);
+  validateAuthClaims(userRecord);
+  const requestingUid = userRecord.uid;
 
   if (!administrationId) {
     logger.error("Missing required parameter: administrationId");
@@ -671,53 +586,38 @@ export const deleteAdministration = onCall(async (request) => {
   }
 
   try {
-    const auth = getAuth();
-    const userRecord = await auth.getUser(requestingUid);
-    const customClaims: any = userRecord.customClaims || {};
-    const useNewPermissions = customClaims.useNewPermissions === true;
+    await ensurePermissionsLoaded();
+    const user = buildPermissionsUserFromAuthRecord(userRecord);
 
-    if (useNewPermissions) {
-      await ensurePermissionsLoaded();
-      const user = buildPermissionsUserFromAuthRecord(userRecord);
+    const siteId = request.data.siteId;
 
-      const siteId = request.data.siteId;
+    if (!siteId) {
+      logger.error("Missing site identifier for administration delete", {
+        requestingUid,
+        administrationId,
+      });
+      throw new HttpsError(
+        "invalid-argument",
+        "A siteId (or districtId) is required to delete administrations"
+      );
+    }
 
-      if (!siteId) {
-        logger.error("Missing site identifier for administration delete", {
-          requestingUid,
-          administrationId,
-        });
-        throw new HttpsError(
-          "invalid-argument",
-          "A siteId (or districtId) is required to delete administrations"
-        );
-      }
+    const allowed =
+      filterSitesByPermission(user, [siteId], {
+        resource: RESOURCES.ASSIGNMENTS,
+        action: ACTIONS.DELETE,
+      }).length > 0;
 
-      const allowed =
-        filterSitesByPermission(user, [siteId], {
-          resource: RESOURCES.ASSIGNMENTS,
-          action: ACTIONS.DELETE,
-        }).length > 0;
-
-      if (!allowed) {
-        logger.error("Permission denied for administration delete", {
-          requestingUid,
-          administrationId,
-          siteId,
-        });
-        throw new HttpsError(
-          "permission-denied",
-          `You do not have permission to delete administrations in site ${siteId}`
-        );
-      }
-    } else {
-      if (customClaims.super_admin !== true) {
-        logger.error("User is not a super admin.", { requestingUid });
-        throw new HttpsError(
-          "permission-denied",
-          "You must be a super admin to delete an administration."
-        );
-      }
+    if (!allowed) {
+      logger.error("Permission denied for administration delete", {
+        requestingUid,
+        administrationId,
+        siteId,
+      });
+      throw new HttpsError(
+        "permission-denied",
+        `You do not have permission to delete administrations in site ${siteId}`
+      );
     }
   } catch (err) {
     if (err instanceof HttpsError) throw err;
@@ -744,47 +644,39 @@ export const deleteAdministration = onCall(async (request) => {
 });
 
 export const upsertAdministration = onCall(async (request) => {
-  const requestingUid = request.auth?.uid;
-  if (!requestingUid) {
-    throw new HttpsError("unauthenticated", "User must be authenticated.");
-  }
+  const userRecord = await getAuthUserRecord(request.auth?.uid);
+  validateAuthClaims(userRecord);
+  const requestingUid = userRecord.uid;
 
   // New permission system gate: verify caller can create/update administrations in the requested site
   try {
-    const auth = getAuth();
-    const userRecord = await auth.getUser(requestingUid);
-    const customClaims: any = userRecord.customClaims || {};
-    const useNewPermissions = customClaims.useNewPermissions === true;
+    await ensurePermissionsLoaded();
+    const user = buildPermissionsUserFromAuthRecord(userRecord);
 
-    if (useNewPermissions) {
-      await ensurePermissionsLoaded();
-      const user = buildPermissionsUserFromAuthRecord(userRecord);
+    const action = request.data?.administrationId
+      ? ACTIONS.UPDATE
+      : ACTIONS.CREATE;
+    const siteId: string | undefined = (request.data.siteId ||
+      request.data.districtId) as string | undefined;
 
-      const action = request.data?.administrationId
-        ? ACTIONS.UPDATE
-        : ACTIONS.CREATE;
-      const siteId: string | undefined = (request.data.siteId ||
-        request.data.districtId) as string | undefined;
+    if (!siteId) {
+      throw new HttpsError(
+        "invalid-argument",
+        "A siteId (or districtId) is required to upsert administrations"
+      );
+    }
 
-      if (!siteId) {
-        throw new HttpsError(
-          "invalid-argument",
-          "A siteId (or districtId) is required to upsert administrations"
-        );
-      }
+    const allowed =
+      filterSitesByPermission(user, [siteId], {
+        resource: RESOURCES.ASSIGNMENTS,
+        action,
+      }).length > 0;
 
-      const allowed =
-        filterSitesByPermission(user, [siteId], {
-          resource: RESOURCES.ASSIGNMENTS,
-          action,
-        }).length > 0;
-
-      if (!allowed) {
-        throw new HttpsError(
-          "permission-denied",
-          `You do not have permission to ${action} administrations in site ${siteId}`
-        );
-      }
+    if (!allowed) {
+      throw new HttpsError(
+        "permission-denied",
+        `You do not have permission to ${action} administrations in site ${siteId}`
+      );
     }
   } catch (err) {
     if (err instanceof HttpsError) throw err;

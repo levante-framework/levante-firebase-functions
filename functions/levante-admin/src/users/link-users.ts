@@ -4,7 +4,6 @@ import {
   type LinkUsersResult,
 } from "@levante-framework/levante-zod";
 import { ACTIONS, RESOURCES } from "@levante-framework/permissions-core";
-import { getAuth } from "firebase-admin/auth";
 import {
   type DocumentReference,
   FieldValue,
@@ -17,6 +16,8 @@ import {
   buildPermissionsUserFromAuthRecord,
   ensurePermissionsLoaded,
   filterSitesByPermission,
+  getAuthUserRecord,
+  validateAuthClaims,
 } from "../utils/permission-helpers.js";
 import { reopenCaregiverSurveyAssignments } from "./reopen-caregiver-survey-assignments.js";
 import { ROAR_TO_LEVANTE_USERTYPE, isRoarUserType } from "./user-utils.js";
@@ -70,9 +71,8 @@ export function resolveCaregiverLinks(
  * child's caregiver/teacher links and keeps the shared childLabelIndex in sync.
  */
 export const linkUsers = onCall(async (req): Promise<LinkUsersResult> => {
-  const uid = req.auth?.uid;
-  if (!uid)
-    throw new HttpsError("unauthenticated", "User must be authenticated");
+  const userRecord = await getAuthUserRecord(req.auth?.uid);
+  validateAuthClaims(userRecord);
 
   const parsed = LinkUsersParamsSchema.safeParse(req.data);
   if (!parsed.success) {
@@ -86,20 +86,6 @@ export const linkUsers = onCall(async (req): Promise<LinkUsersResult> => {
   }
   const { siteId, users } = parsed.data;
 
-  const auth = getAuth();
-  const userRecord = await auth.getUser(uid);
-  // Legacy permissions
-  // TODO: remove after migration
-  if (userRecord.customClaims?.useNewPermissions !== true) {
-    logger.warn("Permission denied for linking users: legacy permissions", {
-      requestingUid: uid,
-      siteId,
-    });
-    throw new HttpsError(
-      "permission-denied",
-      "New permission system must be enabled to link users"
-    );
-  }
   await ensurePermissionsLoaded();
   const user = buildPermissionsUserFromAuthRecord(userRecord);
 
@@ -110,7 +96,7 @@ export const linkUsers = onCall(async (req): Promise<LinkUsersResult> => {
     }).length
   ) {
     logger.warn("Permission denied for linking users", {
-      requestingUid: uid,
+      requestingUid: userRecord.uid,
       siteId,
     });
     throw new HttpsError(

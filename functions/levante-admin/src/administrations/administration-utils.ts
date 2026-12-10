@@ -28,13 +28,14 @@ import {
   summarizeIdListForLog,
   summarizeOrgsForLog,
 } from "../utils/logging.js";
-import { getAuth } from "firebase-admin/auth";
 import { HttpsError } from "firebase-functions/v2/https";
 import { ACTIONS, RESOURCES } from "@levante-framework/permissions-core";
 import {
   buildPermissionsUserFromAuthRecord,
   ensurePermissionsLoaded,
   filterSitesByPermission,
+  getAuthUserRecord,
+  validateAuthClaims,
 } from "../utils/permission-helpers.js";
 
 /**
@@ -49,7 +50,6 @@ import {
  * @returns {string[]} An array of all administrations associated with the provided orgs.
  */
 export const getAdministrationsFromOrgs = async ({
-  adminUid,
   orgs,
   transaction,
   restrictToOpenAdministrations = true,
@@ -58,7 +58,6 @@ export const getAdministrationsFromOrgs = async ({
   useReadOrgs = false,
   verbose = false,
 }: {
-  adminUid?: string;
   orgs: IOrgsList;
   transaction: Transaction;
   restrictToOpenAdministrations?: boolean;
@@ -74,116 +73,61 @@ export const getAdministrationsFromOrgs = async ({
   let administrations: string[] = [];
   const administrationData: { [id: string]: IAdministration } = {};
 
-  let useNewPermissions = false;
-  let customClaims: any = {};
+  // Because ``in`` queries are limited to 10 comparisons each time,
+  // we chuck the orgs array into chunks of 10.
+  for (const orgChunk of chunkOrgs(orgs, 10)) {
+    const orgIds = _flatten(Object.values(orgChunk));
 
-  if (adminUid) {
-    const auth = getAuth();
-    const userRecord = await auth.getUser(adminUid);
-    customClaims = userRecord.customClaims || {};
-  }
-  useNewPermissions = customClaims.useNewPermissions;
-  const siteIds = Object.keys(customClaims?.siteNames || {});
+    const filterComponents = [Filter.where("orgId", "in", orgIds)];
 
-  if (useNewPermissions) {
-    if (siteIds.length > 0) {
-      const queryLimit = 500;
-      const openAdministrationsCutoff = restrictToOpenAdministrations
-        ? new Date()
-        : null;
+    if (restrictToOpenAdministrations) {
+      filterComponents.push(Filter.where("dateClosed", ">", new Date()));
+    }
 
-      for (let i = 0; i < siteIds.length; i += 10) {
-        const siteIdChunk = siteIds.slice(i, i + 10);
+    if (testData !== null) {
+      filterComponents.push(Filter.where("testData", "==", testData));
+    }
 
-        if (siteIdChunk.length === 0) {
-          continue;
-        }
+    // Limiting the number of results to ``queryLimit``.
+    const queryLimit = 500;
+    const collectionName = useReadOrgs ? "readOrgs" : "assignedOrgs";
 
-        const filterComponents = [Filter.where("siteId", "in", siteIdChunk)];
+    const legacyQuery = db
+      .collectionGroup(collectionName)
+      .where(Filter.and(...filterComponents))
+      .select("administrationId")
+      .limit(queryLimit);
 
-        if (openAdministrationsCutoff) {
-          filterComponents.push(
-            Filter.where("dateClosed", ">", openAdministrationsCutoff)
-          );
-        }
+    let querySnapshot = await transaction.get(legacyQuery);
 
-        if (testData !== null) {
-          filterComponents.push(Filter.where("testData", "==", testData));
-        }
+    for (const documentSnapshot of querySnapshot.docs) {
+      const administrationId = documentSnapshot.data()?.administrationId;
+      if (administrationId) {
+        administrations = _union(administrations, [administrationId]);
 
-        let administrationQuery: Query = db
-          .collection("administrations")
-          .where(Filter.and(...filterComponents))
-          .limit(queryLimit);
-
-        let querySnapshot = await transaction.get(administrationQuery);
-
-        for (const documentSnapshot of querySnapshot.docs) {
-          const administrationId = documentSnapshot.id;
-          administrations = _union(administrations, [administrationId]);
-
-          if (!idsOnly) {
-            const administrationDocData = documentSnapshot.data() as
-              | IAdministration
-              | undefined;
+        if (!idsOnly) {
+          if (!(administrationId in administrationData)) {
+            const administrationDocRef = db
+              .collection("administrations")
+              .doc(administrationId);
+            const administrationDocData = await transaction
+              .get(administrationDocRef)
+              .then((docSnap) => docSnap.data() as IAdministration);
             if (administrationDocData) {
               administrationData[administrationId] = administrationDocData;
             }
           }
         }
-
-        let numDocs = querySnapshot.docs.length;
-
-        while (numDocs === queryLimit) {
-          const lastVisible = querySnapshot.docs[numDocs - 1];
-          const nextQuery = administrationQuery.startAfter(lastVisible);
-          querySnapshot = await transaction.get(nextQuery);
-
-          for (const documentSnapshot of querySnapshot.docs) {
-            const administrationId = documentSnapshot.id;
-            administrations = _union(administrations, [administrationId]);
-
-            if (!idsOnly) {
-              const administrationDocData = documentSnapshot.data() as
-                | IAdministration
-                | undefined;
-              if (administrationDocData) {
-                administrationData[administrationId] = administrationDocData;
-              }
-            }
-          }
-
-          numDocs = querySnapshot.docs.length;
-        }
       }
     }
-  } else {
-    // Because ``in`` queries are limited to 10 comparisons each time,
-    // we chuck the orgs array into chunks of 10.
-    for (const orgChunk of chunkOrgs(orgs, 10)) {
-      const orgIds = _flatten(Object.values(orgChunk));
 
-      const filterComponents = [Filter.where("orgId", "in", orgIds)];
+    let numDocs = querySnapshot.docs.length;
 
-      if (restrictToOpenAdministrations) {
-        filterComponents.push(Filter.where("dateClosed", ">", new Date()));
-      }
-
-      if (testData !== null) {
-        filterComponents.push(Filter.where("testData", "==", testData));
-      }
-
-      // Limiting the number of results to ``queryLimit``.
-      const queryLimit = 500;
-      const collectionName = useReadOrgs ? "readOrgs" : "assignedOrgs";
-
-      const legacyQuery = db
-        .collectionGroup(collectionName)
-        .where(Filter.and(...filterComponents))
-        .select("administrationId")
-        .limit(queryLimit);
-
-      let querySnapshot = await transaction.get(legacyQuery);
+    // If the query did not exhaust the results, continue paging.
+    while (numDocs === queryLimit) {
+      const lastVisible = querySnapshot.docs[numDocs - 1];
+      const nextQuery = legacyQuery.startAfter(lastVisible);
+      querySnapshot = await transaction.get(nextQuery);
 
       for (const documentSnapshot of querySnapshot.docs) {
         const administrationId = documentSnapshot.data()?.administrationId;
@@ -205,37 +149,7 @@ export const getAdministrationsFromOrgs = async ({
           }
         }
       }
-
-      let numDocs = querySnapshot.docs.length;
-
-      // If the query did not exhaust the results, continue paging.
-      while (numDocs === queryLimit) {
-        const lastVisible = querySnapshot.docs[numDocs - 1];
-        const nextQuery = legacyQuery.startAfter(lastVisible);
-        querySnapshot = await transaction.get(nextQuery);
-
-        for (const documentSnapshot of querySnapshot.docs) {
-          const administrationId = documentSnapshot.data()?.administrationId;
-          if (administrationId) {
-            administrations = _union(administrations, [administrationId]);
-
-            if (!idsOnly) {
-              if (!(administrationId in administrationData)) {
-                const administrationDocRef = db
-                  .collection("administrations")
-                  .doc(administrationId);
-                const administrationDocData = await transaction
-                  .get(administrationDocRef)
-                  .then((docSnap) => docSnap.data() as IAdministration);
-                if (administrationDocData) {
-                  administrationData[administrationId] = administrationDocData;
-                }
-              }
-            }
-          }
-        }
-        numDocs = querySnapshot.docs.length;
-      }
+      numDocs = querySnapshot.docs.length;
     }
   }
 
@@ -495,7 +409,7 @@ const queryAdministrations = async ({
 };
 
 interface GetAdministrationsForAdministratorParams {
-  adminUid: string;
+  adminUid?: string;
   idsOnly?: boolean;
   restrictToOpenAdministrations?: boolean;
   siteId?: string;
@@ -511,25 +425,11 @@ export const getAdministrationsForAdministrator = async ({
   testData = null,
   verbose = false,
 }: GetAdministrationsForAdministratorParams) => {
-  const db = getFirestore();
+  const userRecord = await getAuthUserRecord(adminUid);
+  const claims = validateAuthClaims(userRecord);
+
   const trimmedSiteId = siteId?.trim() || undefined;
-
   if (trimmedSiteId) {
-    const userRecord = await getAuth().getUser(adminUid);
-    if (userRecord.customClaims?.useNewPermissions !== true) {
-      logger.warn(
-        "Permission denied for getting administrations: legacy permissions",
-        {
-          requestingUid: adminUid,
-          siteId: trimmedSiteId,
-        }
-      );
-      throw new HttpsError(
-        "permission-denied",
-        "New permission system must be enabled to get administrations"
-      );
-    }
-
     await ensurePermissionsLoaded();
     const user = buildPermissionsUserFromAuthRecord(userRecord);
     const allowed =
@@ -540,7 +440,7 @@ export const getAdministrationsForAdministrator = async ({
 
     if (!allowed) {
       logger.warn("Permission denied for getting administrations", {
-        requestingUid: adminUid,
+        requestingUid: userRecord.uid,
         siteId: trimmedSiteId,
       });
       throw new HttpsError(
@@ -548,19 +448,16 @@ export const getAdministrationsForAdministrator = async ({
         `You do not have permission to read administrations in site ${trimmedSiteId}`
       );
     }
-  }
-
-  if (!trimmedSiteId) {
-    const userRecord = await getAuth().getUser(adminUid);
-    if (userRecord.customClaims?.super_admin !== true) {
+  } else {
+    if (claims.super_admin !== true) {
       throw new HttpsError("invalid-argument", "siteId is required");
     }
-
     logger.debug(
-      `Requesting administrator ${adminUid} is a super admin. Returning all administrations`
+      `Requesting administrator ${userRecord.uid} is a super admin. Returning all administrations`
     );
   }
 
+  const db = getFirestore();
   return db.runTransaction(async (transaction) => {
     const administrations = await queryAdministrations({
       restrictToOpenAdministrations,
@@ -570,7 +467,7 @@ export const getAdministrationsForAdministrator = async ({
     });
 
     if (verbose) {
-      logger.debug(`Found administrations for ${adminUid}`, {
+      logger.debug(`Found administrations for ${userRecord.uid}`, {
         administrationSummary: summarizeAdministrationsForLog(administrations),
       });
     }

@@ -10,6 +10,7 @@ import {
   clearAuth,
   clearFirestore,
   getClient,
+  legacyClaims,
   seedSystemPermissions,
   signInAs,
 } from "../app";
@@ -17,10 +18,7 @@ import {
 const SITE = "site-1";
 const OTHER_SITE = "site-2";
 
-const SITE_ADMIN_CLAIMS = {
-  useNewPermissions: true,
-  siteRoles: { [SITE]: ["site_admin"] },
-};
+const SITE_ADMIN_CLAIMS = legacyClaims({ [SITE]: ["site_admin"] });
 
 const daysFromNow = (days: number) =>
   Timestamp.fromDate(new Date(Date.now() + days * 24 * 60 * 60 * 1000));
@@ -125,10 +123,11 @@ describe("getUserOverview (e2e)", () => {
   });
 
   it("rejects callers without read access to the target's site", async () => {
-    await signInAs(client, "u-other", {
-      useNewPermissions: true,
-      siteRoles: { [OTHER_SITE]: ["site_admin"] },
-    });
+    await signInAs(
+      client,
+      "u-other",
+      legacyClaims({ [OTHER_SITE]: ["site_admin"] })
+    );
     await seedUser("u-1");
     await expect(getUserOverview({ uid: "u-1" })).rejects.toMatchObject({
       code: "functions/permission-denied",

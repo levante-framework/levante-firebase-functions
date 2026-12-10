@@ -1,12 +1,13 @@
 import type { GetSyncStatusResult } from "@levante-framework/levante-zod";
-import { Timestamp } from "firebase-admin/firestore";
 import type { HttpsCallable } from "firebase/functions";
+import { Timestamp } from "firebase-admin/firestore";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   adminDb,
   clearAuth,
   clearFirestore,
   getClient,
+  legacyClaims,
   seedSystemPermissions,
   signInAs,
 } from "../app";
@@ -14,10 +15,7 @@ import {
 const SITE = "site-1";
 const OTHER_SITE = "site-2";
 
-const SITE_ADMIN_CLAIMS = {
-  useNewPermissions: true,
-  siteRoles: { [SITE]: ["site_admin"] },
-};
+const SITE_ADMIN_CLAIMS = legacyClaims({ [SITE]: ["site_admin"] });
 
 const ZERO = { pending: 0, complete: 0, failed: 0 };
 
@@ -96,17 +94,18 @@ describe("getSyncStatus (e2e)", () => {
   });
 
   it("rejects callers without read access to the requested site", async () => {
-    await signInAs(client, "u-other", {
-      useNewPermissions: true,
-      siteRoles: { [OTHER_SITE]: ["site_admin"] },
-    });
+    await signInAs(
+      client,
+      "u-other",
+      legacyClaims({ [OTHER_SITE]: ["site_admin"] })
+    );
     await expect(getSyncStatus({ siteId: SITE })).rejects.toMatchObject({
       code: "functions/permission-denied",
     });
   });
 
   it("rejects migrated callers with no site roles", async () => {
-    await signInAs(client, "u-no-roles", { useNewPermissions: true });
+    await signInAs(client, "u-no-roles", legacyClaims());
     await expect(getSyncStatus({ siteId: SITE })).rejects.toMatchObject({
       code: "functions/permission-denied",
     });

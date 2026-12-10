@@ -25,6 +25,8 @@ import {
   buildPermissionsUserFromAuthRecord,
   ensurePermissionsLoaded,
   filterSitesByPermission,
+  getAuthUserRecord,
+  validateAuthClaims,
 } from "../utils/permission-helpers.js";
 import {
   buildRoleClaimsStructure,
@@ -504,9 +506,8 @@ export async function enqueueUserSyncTasks(
 }
 
 export const createUsers = onCall(async (req): Promise<CreateUsersResult> => {
-  const uid = req.auth?.uid;
-  if (!uid)
-    throw new HttpsError("unauthenticated", "User must be authenticated");
+  const userRecord = await getAuthUserRecord(req.auth?.uid);
+  validateAuthClaims(userRecord);
 
   const parsed = CreateUsersParamsSchema.safeParse(req.data);
   if (!parsed.success) {
@@ -520,20 +521,6 @@ export const createUsers = onCall(async (req): Promise<CreateUsersResult> => {
   }
   const { siteId, users } = parsed.data;
 
-  const auth = getAuth();
-  const userRecord = await auth.getUser(uid);
-  // Legacy permissions
-  // TODO: remove after migration
-  if (userRecord.customClaims?.useNewPermissions !== true) {
-    logger.warn("Permission denied for creating users: legacy permissions", {
-      requestingUid: uid,
-      siteId,
-    });
-    throw new HttpsError(
-      "permission-denied",
-      "New permission system must be enabled to create users"
-    );
-  }
   await ensurePermissionsLoaded();
   const user = buildPermissionsUserFromAuthRecord(userRecord);
   if (
@@ -543,7 +530,7 @@ export const createUsers = onCall(async (req): Promise<CreateUsersResult> => {
     }).length
   ) {
     logger.warn("Permission denied for creating users", {
-      requestingUid: uid,
+      requestingUid: userRecord.uid,
       siteId,
     });
     throw new HttpsError(
@@ -602,6 +589,7 @@ export const createUsers = onCall(async (req): Promise<CreateUsersResult> => {
   await ensureOrgsExistInSite(db, siteId, users);
 
   // Prepare user data for Auth and Firestore
+  const auth = getAuth();
   const newEmails = await generateEmails(users.length, auth);
   // TODO: siteName is used to populate auth claims, but it's not necessary.
   // Remove this once we clean up the auth claims shape.

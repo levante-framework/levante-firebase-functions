@@ -7,7 +7,6 @@ import {
   GROUP_SUB_RESOURCES,
   RESOURCES,
 } from "@levante-framework/permissions-core";
-import { getAuth } from "firebase-admin/auth";
 import {
   type DocumentSnapshot,
   FieldValue,
@@ -23,6 +22,8 @@ import {
   buildPermissionsUserFromAuthRecord,
   ensurePermissionsLoaded,
   filterSitesByPermission,
+  getAuthUserRecord,
+  validateAuthClaims,
 } from "../utils/permission-helpers.js";
 import { ORG_TYPE_TO_FORM_ID } from "./org-paths.js";
 import { findMissingRequiredFields } from "./validate-complete-answers.js";
@@ -100,9 +101,8 @@ async function coreFieldsFromOrg(
 
 export const saveOrgInformation = onCall(
   async (request): Promise<SaveOrgInformationResult> => {
-    if (!request.auth) {
-      throw new HttpsError("unauthenticated", "User must be authenticated");
-    }
+    const userRecord = await getAuthUserRecord(request.auth?.uid);
+    validateAuthClaims(userRecord);
 
     const parsed = SaveOrgInformationParamsSchema.safeParse(request.data);
     if (!parsed.success) {
@@ -116,17 +116,6 @@ export const saveOrgInformation = onCall(
     }
     const { orgType, orgId, formVersion, responses, status, pageIndex } =
       parsed.data;
-
-    const requestingUid = request.auth.uid;
-    const userRecord = await getAuth().getUser(requestingUid);
-    // Legacy permissions
-    // TODO: remove after migration
-    if (userRecord.customClaims?.useNewPermissions !== true) {
-      throw new HttpsError(
-        "permission-denied",
-        "New permission system must be enabled to save org information"
-      );
-    }
 
     const db = getFirestore();
     const orgCollection = ORG_TYPE_TO_COLLECTION[orgType];
@@ -163,7 +152,7 @@ export const saveOrgInformation = onCall(
       }).length > 0;
     if (!allowed) {
       logger.warn("Permission denied for saving org information", {
-        requestingUid,
+        requestingUid: userRecord.uid,
         orgType,
         orgId,
         siteId,

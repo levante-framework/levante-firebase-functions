@@ -9,6 +9,7 @@ import {
   clearAuth,
   clearFirestore,
   getClient,
+  legacyClaims,
   seedSystemPermissions,
   signInAs,
 } from "../app";
@@ -18,15 +19,9 @@ const OTHER_SITE = "site-2";
 const SCHOOL = "school-1";
 const UID = "u-user";
 
-const SITE_ADMIN_CLAIMS = {
-  useNewPermissions: true,
-  siteRoles: { [SITE]: ["site_admin"] },
-};
+const SITE_ADMIN_CLAIMS = legacyClaims({ [SITE]: ["site_admin"] });
 
-const SUPER_ADMIN_CLAIMS = {
-  useNewPermissions: true,
-  siteRoles: { any: ["super_admin"] },
-};
+const SUPER_ADMIN_CLAIMS = legacyClaims({ any: ["super_admin"] });
 
 const siteVersion = {
   registered: true,
@@ -133,10 +128,11 @@ describe("getOrgInformationStatus (e2e)", () => {
   });
 
   it("rejects callers without read access to the org's site", async () => {
-    await signInAs(client, "u-other", {
-      useNewPermissions: true,
-      siteRoles: { [OTHER_SITE]: ["site_admin"] },
-    });
+    await signInAs(
+      client,
+      "u-other",
+      legacyClaims({ [OTHER_SITE]: ["site_admin"] })
+    );
     await seedSchool();
     await seedForm(
       "siteInformation",
@@ -249,10 +245,11 @@ describe("getOrgInformationStatus (e2e)", () => {
   });
 
   it("returns an org error for a missing org before checking permission", async () => {
-    await signInAs(client, "u-other", {
-      useNewPermissions: true,
-      siteRoles: { [OTHER_SITE]: ["site_admin"] },
-    });
+    await signInAs(
+      client,
+      "u-other",
+      legacyClaims({ [OTHER_SITE]: ["site_admin"] })
+    );
     await seedForm(
       "siteInformation",
       { currentVersionId: "v1" },

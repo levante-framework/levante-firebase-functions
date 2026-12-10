@@ -9,6 +9,7 @@ import {
   clearAuth,
   clearFirestore,
   getClient,
+  legacyClaims,
   seedSystemPermissions,
   signInAs,
 } from "../app";
@@ -19,10 +20,7 @@ const SCHOOL = "school-a";
 const CLASS = "class-1";
 const COHORT = "cohort-1";
 
-const SITE_ADMIN_CLAIMS = {
-  useNewPermissions: true,
-  siteRoles: { [SITE]: ["site_admin"] },
-};
+const SITE_ADMIN_CLAIMS = legacyClaims({ [SITE]: ["site_admin"] });
 
 describe("getUsersByOrg (e2e)", () => {
   let client: ReturnType<typeof getClient>;
@@ -91,17 +89,18 @@ describe("getUsersByOrg (e2e)", () => {
   });
 
   it("rejects migrated callers with no site roles", async () => {
-    await signInAs(client, "u-no-roles", { useNewPermissions: true });
+    await signInAs(client, "u-no-roles", legacyClaims());
     await expect(
       getUsersByOrg({ orgType: "site", orgId: SITE })
     ).rejects.toMatchObject({ code: "functions/permission-denied" });
   });
 
   it("rejects callers without read access to the org's site", async () => {
-    await signInAs(client, "u-other", {
-      useNewPermissions: true,
-      siteRoles: { [OTHER_SITE]: ["site_admin"] },
-    });
+    await signInAs(
+      client,
+      "u-other",
+      legacyClaims({ [OTHER_SITE]: ["site_admin"] })
+    );
     await seedFixture();
 
     await expect(

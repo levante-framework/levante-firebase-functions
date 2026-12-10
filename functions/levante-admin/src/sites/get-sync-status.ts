@@ -1,4 +1,3 @@
-import { getAuth } from "firebase-admin/auth";
 import { getFirestore } from "firebase-admin/firestore";
 import { logger } from "firebase-functions/v2";
 import { HttpsError, onCall } from "firebase-functions/v2/https";
@@ -11,14 +10,15 @@ import {
   buildPermissionsUserFromAuthRecord,
   bulkCheckForSite,
   ensurePermissionsLoaded,
+  getAuthUserRecord,
+  validateAuthClaims,
 } from "../utils/permission-helpers.js";
 import { fetchSyncStatusCounts } from "./site-utils.js";
 
 export const getSyncStatus = onCall(
   async (req): Promise<GetSyncStatusResult> => {
-    const uid = req.auth?.uid;
-    if (!uid)
-      throw new HttpsError("unauthenticated", "User must be authenticated");
+    const userRecord = await getAuthUserRecord(req.auth?.uid);
+    validateAuthClaims(userRecord);
 
     const parsed = GetSyncStatusParamsSchema.safeParse(req.data);
     if (!parsed.success) {
@@ -32,19 +32,6 @@ export const getSyncStatus = onCall(
     }
     const { siteId } = parsed.data;
 
-    const userRecord = await getAuth().getUser(uid);
-    // Legacy permissions
-    // TODO: remove after migration
-    if (userRecord.customClaims?.useNewPermissions !== true) {
-      logger.warn("Permission denied for sync status: legacy permissions", {
-        requestingUid: uid,
-        siteId,
-      });
-      throw new HttpsError(
-        "permission-denied",
-        "New permission system must be enabled to view sync status"
-      );
-    }
     await ensurePermissionsLoaded();
     const user = buildPermissionsUserFromAuthRecord(userRecord);
     const checks = bulkCheckForSite(user, siteId, [
@@ -54,7 +41,7 @@ export const getSyncStatus = onCall(
     const denied = checks.filter((c) => !c.allowed);
     if (denied.length > 0) {
       logger.warn("Permission denied for assignment/user sync status", {
-        requestingUid: uid,
+        requestingUid: userRecord.uid,
         siteId,
         denied: denied.map((c) => ({
           resource: c.resource,

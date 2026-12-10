@@ -10,6 +10,7 @@ import {
   clearAuth,
   clearFirestore,
   getClient,
+  legacyClaims,
   seedSystemPermissions,
   signInAs,
 } from "../app";
@@ -17,10 +18,7 @@ import {
 const SITE = "site-1";
 const OTHER_SITE = "site-2";
 
-const SITE_ADMIN_CLAIMS = {
-  useNewPermissions: true,
-  siteRoles: { [SITE]: ["site_admin"] },
-};
+const SITE_ADMIN_CLAIMS = legacyClaims({ [SITE]: ["site_admin"] });
 
 const idHashFor = (id: string) =>
   createHash("sha256").update(`${SITE}-${id}`).digest("hex");
@@ -133,10 +131,11 @@ describe("linkUsers (e2e)", () => {
   });
 
   it("rejects callers without create access to the requested site", async () => {
-    await signInAs(client, "u-other", {
-      useNewPermissions: true,
-      siteRoles: { [OTHER_SITE]: ["site_admin"] },
-    });
+    await signInAs(
+      client,
+      "u-other",
+      legacyClaims({ [OTHER_SITE]: ["site_admin"] })
+    );
     await expect(
       linkUsers({
         siteId: SITE,

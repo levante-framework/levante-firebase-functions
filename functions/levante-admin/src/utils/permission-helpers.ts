@@ -1,23 +1,28 @@
-import { getFirestore, Timestamp } from "firebase-admin/firestore";
-import { getAuth, UserRecord } from "firebase-admin/auth";
 import {
-  ACTIONS,
-  RESOURCES,
+  type LegacyClaims,
+  LegacyClaimsSchema,
+} from "@levante-framework/levante-zod";
+import {
+  type ACTIONS,
   CacheService,
-  PermissionService,
-  type User as PermUser,
-  type PermissionCheck,
   type LoggingModeConfig,
   type PermEventSink,
+  type PermissionCheck,
+  PermissionService,
+  type User as PermUser,
+  type RESOURCES,
 } from "@levante-framework/permissions-core";
+import { getAuth, type UserRecord } from "firebase-admin/auth";
+import { getFirestore, Timestamp } from "firebase-admin/firestore";
+import { logger } from "firebase-functions/v2";
+import { HttpsError } from "firebase-functions/v2/https";
 import {
-  PERMISSION_LOGGING_MODE,
   FIRESTORE_PERMISSIONS_DOCUMENT,
   FIRESTORE_PERMISSIONS_LOGS_COLLECTION,
   FIRESTORE_SYSTEM_COLLECTION,
+  PERMISSION_LOGGING_MODE,
 } from "./constants.js";
 import { normalizeRoleKey } from "./role-helpers.js";
-import { logger } from "firebase-functions/v2";
 
 function stripUndefined<T extends Record<string, any>>(obj: T): T {
   return Object.fromEntries(
@@ -174,3 +179,39 @@ export const bulkCheckForSite = (
   siteId: string,
   checks: PermissionCheck[]
 ) => getPermissionService().bulkPermissionCheck(user, siteId, checks);
+
+/**
+ * Fetches the Firebase Auth `UserRecord` for `uid`, throwing `unauthenticated`
+ * when no uid is provided. Pass `request.auth?.uid` from an onCall handler.
+ */
+export const getAuthUserRecord = async (uid?: string): Promise<UserRecord> => {
+  if (!uid)
+    throw new HttpsError("unauthenticated", "User must be authenticated");
+  return getAuth().getUser(uid);
+};
+
+/**
+ * Validates a user's Auth custom claims against `LegacyClaimsSchema`, returning
+ * the parsed claims. Logs the validation issues and throws `permission-denied`
+ * when the claims are missing or malformed.
+ */
+export const validateAuthClaims = (userRecord: UserRecord): LegacyClaims => {
+  const parsed = LegacyClaimsSchema.safeParse(userRecord.customClaims);
+  if (!parsed.success) {
+    logger.warn("Auth claims validation failed", {
+      event: "auth_claims_validation_failed",
+      uid: userRecord.uid,
+      issues: parsed.error.issues.map((i) => ({
+        code: i.code,
+        message: i.message,
+        path: i.path.join("."),
+      })),
+    });
+    throw new HttpsError(
+      "permission-denied",
+      "Your account is not set up correctly. Please contact support."
+    );
+  }
+
+  return parsed.data;
+};

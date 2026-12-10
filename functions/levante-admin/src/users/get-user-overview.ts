@@ -3,7 +3,6 @@ import {
   type GetUserOverviewResult,
 } from "@levante-framework/levante-zod";
 import { ACTIONS, RESOURCES } from "@levante-framework/permissions-core";
-import { getAuth } from "firebase-admin/auth";
 import { getFirestore, Timestamp } from "firebase-admin/firestore";
 import { logger } from "firebase-functions/v2";
 import { HttpsError, onCall } from "firebase-functions/v2/https";
@@ -13,6 +12,8 @@ import {
   buildPermissionsUserFromAuthRecord,
   ensurePermissionsLoaded,
   filterSitesByPermission,
+  getAuthUserRecord,
+  validateAuthClaims,
 } from "../utils/permission-helpers.js";
 import { isRoarUserType, ROAR_TO_LEVANTE_USERTYPE } from "./user-utils.js";
 
@@ -20,9 +21,8 @@ const ORG_TYPES = ["site", "school", "class", "cohort"] as const;
 
 export const getUserOverview = onCall(
   async (req): Promise<GetUserOverviewResult> => {
-    const requestingUid = req.auth?.uid;
-    if (!requestingUid)
-      throw new HttpsError("unauthenticated", "User must be authenticated");
+    const userRecord = await getAuthUserRecord(req.auth?.uid);
+    validateAuthClaims(userRecord);
 
     const parsed = GetUserOverviewParamsSchema.safeParse(req.data);
     if (!parsed.success) {
@@ -35,20 +35,6 @@ export const getUserOverview = onCall(
       });
     }
     const { uid: targetUid } = parsed.data;
-
-    const userRecord = await getAuth().getUser(requestingUid);
-    // Legacy permissions
-    // TODO: remove after migration
-    if (userRecord.customClaims?.useNewPermissions !== true) {
-      logger.warn("Permission denied for user overview: legacy permissions", {
-        requestingUid,
-        targetUid,
-      });
-      throw new HttpsError(
-        "permission-denied",
-        "New permission system must be enabled to view user overview"
-      );
-    }
 
     const db = getFirestore();
     const userRef = db.collection("users").doc(targetUid);

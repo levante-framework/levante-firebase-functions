@@ -1,4 +1,3 @@
-import { getAuth } from "firebase-admin/auth";
 import { FieldPath, getFirestore, Timestamp } from "firebase-admin/firestore";
 import { logger } from "firebase-functions/v2";
 import { HttpsError, onCall } from "firebase-functions/v2/https";
@@ -15,13 +14,14 @@ import {
   buildPermissionsUserFromAuthRecord,
   bulkCheckForSite,
   ensurePermissionsLoaded,
+  getAuthUserRecord,
+  validateAuthClaims,
 } from "../utils/permission-helpers.js";
 
 export const getSiteOverview = onCall(
   async (req): Promise<GetSiteOverviewResult> => {
-    const uid = req.auth?.uid;
-    if (!uid)
-      throw new HttpsError("unauthenticated", "User must be authenticated");
+    const userRecord = await getAuthUserRecord(req.auth?.uid);
+    validateAuthClaims(userRecord);
 
     const parsed = GetSiteOverviewParamsSchema.safeParse(req.data);
     if (!parsed.success) {
@@ -35,19 +35,6 @@ export const getSiteOverview = onCall(
     }
     const { siteId } = parsed.data;
 
-    const userRecord = await getAuth().getUser(uid);
-    // Legacy permissions
-    // TODO: remove after migration
-    if (userRecord.customClaims?.useNewPermissions !== true) {
-      logger.warn("Permission denied for site overview: legacy permissions", {
-        requestingUid: uid,
-        siteId,
-      });
-      throw new HttpsError(
-        "permission-denied",
-        "New permission system must be enabled to view site overview"
-      );
-    }
     await ensurePermissionsLoaded();
     const user = buildPermissionsUserFromAuthRecord(userRecord);
     // All checks required: this view is only routed to roles that have full
@@ -75,7 +62,7 @@ export const getSiteOverview = onCall(
     const denied = checks.filter((c) => !c.allowed);
     if (denied.length > 0) {
       logger.warn("Permission denied for site overview", {
-        requestingUid: uid,
+        requestingUid: userRecord.uid,
         siteId,
         denied: denied.map((c) => ({
           resource: c.resource,

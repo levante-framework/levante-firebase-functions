@@ -9,7 +9,6 @@ import {
   GROUP_SUB_RESOURCES,
   RESOURCES,
 } from "@levante-framework/permissions-core";
-import { getAuth } from "firebase-admin/auth";
 import { getFirestore } from "firebase-admin/firestore";
 import { logger } from "firebase-functions/v2";
 import { HttpsError, onCall } from "firebase-functions/v2/https";
@@ -18,6 +17,8 @@ import {
   buildPermissionsUserFromAuthRecord,
   ensurePermissionsLoaded,
   filterSitesByPermission,
+  getAuthUserRecord,
+  validateAuthClaims,
 } from "../utils/permission-helpers.js";
 import { resolveRegisteredFormVersion } from "./registered-form-version.js";
 import { savedResponsesFromData } from "./saved-responses.js";
@@ -52,9 +53,8 @@ async function loadFormDefinition(orgType: "site" | "school") {
 
 export const loadFormDefinitions = onCall(
   async (request): Promise<LoadFormDefinitionsResult> => {
-    if (!request.auth) {
-      throw new HttpsError("unauthenticated", "User must be authenticated");
-    }
+    const userRecord = await getAuthUserRecord(request.auth?.uid);
+    validateAuthClaims(userRecord);
 
     const parsed = LoadFormDefinitionsParamsSchema.safeParse(request.data);
     if (!parsed.success) {
@@ -67,16 +67,6 @@ export const loadFormDefinitions = onCall(
       });
     }
     const { orgType, orgId } = parsed.data;
-
-    const userRecord = await getAuth().getUser(request.auth.uid);
-    // Legacy permissions
-    // TODO: remove after migration
-    if (userRecord.customClaims?.useNewPermissions !== true) {
-      throw new HttpsError(
-        "permission-denied",
-        "New permission system must be enabled to load form definitions"
-      );
-    }
 
     const db = getFirestore();
     const orgCollection = ORG_TYPE_TO_COLLECTION[orgType];
@@ -112,7 +102,7 @@ export const loadFormDefinitions = onCall(
       }).length > 0;
     if (!allowed) {
       logger.warn("Permission denied for loading form definitions", {
-        requestingUid: request.auth.uid,
+        requestingUid: userRecord.uid,
         orgType,
         orgId,
         siteId,

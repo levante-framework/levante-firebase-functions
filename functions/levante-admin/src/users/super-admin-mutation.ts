@@ -12,7 +12,10 @@ import {
   loadAdministratorContext,
   updateAdministratorRoles,
 } from "./update-administrator.js";
-import { buildPermissionsUserFromAuthRecord } from "../utils/permission-helpers.js";
+import {
+  buildPermissionsUserFromAuthRecord,
+  validateAuthClaims,
+} from "../utils/permission-helpers.js";
 
 const assertSuperAdminRolesOnly = (roles: ReturnType<typeof sanitizeRoles>) => {
   const invalid = roles.filter((r) => r.role !== ROLES.SUPER_ADMIN);
@@ -43,16 +46,7 @@ export const createUpdateSuperAdmin = async (params: {
     adminUid: adminUidRaw,
   } = params;
 
-  const customClaims = (requesterRecord.customClaims ?? {}) as Record<
-    string,
-    unknown
-  >;
-  if (customClaims.useNewPermissions !== true) {
-    throw new HttpsError(
-      "permission-denied",
-      "New permission system must be enabled"
-    );
-  }
+  validateAuthClaims(requesterRecord);
 
   const sanitizedRoles = sanitizeRoles(roles as AdministratorRoleDefinition[]);
   if (sanitizedRoles.length === 0) {

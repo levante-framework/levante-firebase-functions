@@ -9,6 +9,7 @@ import {
   clearAuth,
   clearFirestore,
   getClient,
+  legacyClaims,
   seedSystemPermissions,
   signInAs,
 } from "../app";
@@ -16,10 +17,7 @@ import {
 const SITE = "site-1";
 const OTHER_SITE = "site-2";
 
-const SITE_ADMIN_CLAIMS = {
-  useNewPermissions: true,
-  siteRoles: { [SITE]: ["site_admin"] },
-};
+const SITE_ADMIN_CLAIMS = legacyClaims({ [SITE]: ["site_admin"] });
 
 // Seeds a `users/{uid}` doc with the flags the handler validates and updates.
 async function seedUser(
@@ -509,10 +507,11 @@ describe("updateUsersInfo (e2e)", () => {
   });
 
   it("isolates per-child resync failures: a failing child is dropped while others persist", async () => {
-    await signInAs(client, "u-admin", {
-      useNewPermissions: true,
-      siteRoles: { [SITE]: ["site_admin"], [OTHER_SITE]: ["site_admin"] },
-    });
+    await signInAs(
+      client,
+      "u-admin",
+      legacyClaims({ [SITE]: ["site_admin"], [OTHER_SITE]: ["site_admin"] })
+    );
     await seedAdministration("admin-agein", {
       field: "age",
       op: "GREATER_THAN_OR_EQUAL",
